@@ -1,4 +1,4 @@
-// game.js — Full Latest: 1-Min Shop/Chest Unit Lock, Fixed Placement, Overhealth, Workers, Wildlife & PvP
+// game.js — Full Latest: Airships, WASD + Alt Selection, 1-Min Shop/Chest Unit Lock, Overhealth, Workers, Wildlife & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -15,9 +15,10 @@
     crossbow:   { cls:'ranged',  hp:50,   dmg:13, armor:0, ap:true,  spd:52, range:152,cd:1.05, splash:0,  r:9,  sz:22 },
     knight:     { cls:'armored', hp:165,  dmg:18, armor:4, ap:false, spd:58, range:26, cd:1.0,  splash:0,  r:11, sz:25 },
     catapult:   { cls:'siege',   hp:120,  dmg:30, armor:1, ap:false, spd:35, range:190,cd:2.2,  splash:36, r:12, sz:27 },
+    airship:    { cls:'siege',   hp:420,  dmg:34, armor:2, ap:false, spd:58, range:155,cd:1.75, splash:38, r:17, sz:56, flying:true },
     assassin:   { cls:'swarm',   hp:315,  dmg:25, armor:0, ap:true,  spd:92, range:24, cd:0.55, splash:0,  r:10, sz:23, titan:true },
     colossus:   { cls:'armored', hp:2520, dmg:48, armor:7, ap:false, spd:38, range:32, cd:1.25, splash:40, r:16, sz:36, titan:true },
-    wyvern:     { cls:'siege',   hp:1540, dmg:38, armor:2, ap:false, spd:74, range:120,cd:1.15, splash:44, r:15, sz:36, titan:true },
+    wyvern:     { cls:'siege',   hp:1540, dmg:38, armor:2, ap:false, spd:74, range:120,cd:1.15, splash:44, r:15, sz:36, titan:true, flying:true },
     paladin:    { cls:'armored', hp:840,  dmg:24, armor:6, ap:false, spd:62, range:28, cd:0.9,  splash:22, r:12, sz:26, titan:true },
     ranger:     { cls:'ranged',  hp:265,  dmg:19, armor:1, ap:true,  spd:66, range:195,cd:0.75, splash:0,  r:9,  sz:23, titan:true },
     eclipse:    { cls:'armored', hp:3220, dmg:62, armor:9, ap:true,  spd:44, range:34, cd:1.15, splash:48, r:17, sz:38, titan:true },
@@ -29,7 +30,7 @@
   };
 
   const UNIT_NAMES = {
-    militia:'Militia', crossbow:'Crossbowman', knight:'Knight', catapult:'Catapult',
+    militia:'Militia', crossbow:'Crossbowman', knight:'Knight', catapult:'Catapult', airship:'Sky Airship',
     assassin:'Shadow Assassin', colossus:'Iron Colossus', wyvern:'Crimson Wyvern',
     paladin:'Sunbound Paladin', ranger:'Astral Ranger', eclipse:'Eclipse Colossus',
     blacksmith:'Blacksmith', farmer:'Farmer', deer:'Wild Deer', bear:'Wild Bear', dryad:'Forest Dryad'
@@ -45,23 +46,25 @@
     drop_militia:  { id:'drop_militia',  name:'Militia Squad', kind:'unit',     bType:'unit',     cost:45,  unit:'militia',  count:3, desc:'Deploy 3 Militia anywhere.' },
     drop_crossbow: { id:'drop_crossbow', name:'Crossbowmen',   kind:'unit',     bType:'unit',     cost:55,  unit:'crossbow', count:2, desc:'Deploy 2 AP Crossbows.' },
 
-    estate:       { id:'estate',       name:'Grand Estate',   kind:'building', bType:'econ',     w:6, h:6, cost:130, hp:420, income:2.4, desc:'6×6 Mega Farm: +2.4g/s & 3 Farmers.' },
-    windmill:     { id:'windmill',     name:'Windmill',       kind:'building', bType:'support',  w:4, h:4, cost:90,  hp:260, desc:'4×4: Adj. Econ +45% Gold.' },
-    range:        { id:'range',        name:'Archery Range',  kind:'building', bType:'barracks', w:4, h:4, cost:95,  hp:260, unit:'crossbow', count:2, interval:9.2, desc:'4×4: Spawns 2 AP Crossbows.' },
-    stable:       { id:'stable',       name:'Knight Stable',  kind:'building', bType:'barracks', w:5, h:4, cost:125, hp:360, unit:'knight',   count:1, interval:9.5, desc:'5×4: Spawns Armored Knights.' },
-    siegeworks:   { id:'siegeworks',   name:'Siege Works',    kind:'building', bType:'barracks', w:5, h:4, cost:145, hp:340, unit:'catapult', count:1, interval:12.0,desc:'5×4: Builds Siege Catapults.' },
-    forge:        { id:'forge',        name:'Rune Forge',     kind:'building', bType:'support',  w:3, h:3, cost:85,  hp:230, desc:'3×3: Adj. +30% Dmg & spawns Blacksmith.' },
-    clockwork:    { id:'clockwork',    name:'Clockwork',      kind:'building', bType:'support',  w:2, h:2, cost:90,  hp:220, desc:'2×2: Adj. Unit Producers +35% speed.' },
-    shrine:       { id:'shrine',       name:'Healing Shrine', kind:'building', bType:'support',  w:3, h:3, cost:80,  hp:220, desc:'3×3: Pulses heal to units.' },
-    spire:        { id:'spire',        name:'Arcane Spire',   kind:'building', bType:'support',  w:4, h:4, cost:140, hp:380, range:220, dmg:34, cd:1.1, splash:32, desc:'4×4: Long-range splash AP tower.' },
-    drop_knight:  { id:'drop_knight',  name:'Knight Vanguard',kind:'unit',     bType:'unit',     cost:95,  unit:'knight',   count:2, desc:'Deploy 2 Armored Knights.' },
-    barrage:      { id:'barrage',      name:'Meteor Strike',  kind:'spell',    bType:'spell',    cost:85,  radius:95, dmg:120, desc:'120 AoE damage anywhere.' },
-    banner:       { id:'banner',       name:'War Banner',     kind:'spell',    bType:'spell',    cost:70,  radius:98, dur:9,   desc:'+45% Atk & Speed in area.' },
-    repair:       { id:'repair',       name:'Field Repair',   kind:'spell',    bType:'spell',    cost:65,  radius:98, heal:190,desc:'Heal 190 HP to buildings.' },
-    pot_of_greed: { id:'pot_of_greed', name:'Pot of Greed',   kind:'spell',    bType:'spell',    cost:110, radius:36, desc:'Draw 2 cards immediately!' },
-    assassins:    { id:'assassins',    name:'Shadow Blades',  kind:'unit',     bType:'titan',    cost:155, unit:'assassin', count:3, titan:true, desc:'ELITE: 3 AP Assassins (cycles!).' },
-    wyvern:       { id:'wyvern',       name:'Crimson Wyvern', kind:'unit',     bType:'titan',    cost:195, unit:'wyvern',   count:1, titan:true, desc:'TITAN: Splash flyer (cycles!).' },
-    colossus:     { id:'colossus',     name:'Iron Colossus',  kind:'unit',     bType:'titan',    cost:215, unit:'colossus', count:1, titan:true, desc:'TITAN: Cleave tank (cycles!).' },
+    estate:       { id:'estate',       name:'Grand Estate',    kind:'building', bType:'econ',     w:6, h:6, cost:130, hp:420, income:2.4, desc:'6×6 Mega Farm: +2.4g/s & 3 Farmers.' },
+    windmill:     { id:'windmill',     name:'Windmill',        kind:'building', bType:'support',  w:4, h:4, cost:90,  hp:260, desc:'4×4: Adj. Econ +45% Gold.' },
+    range:        { id:'range',        name:'Archery Range',   kind:'building', bType:'barracks', w:4, h:4, cost:95,  hp:260, unit:'crossbow', count:2, interval:9.2, desc:'4×4: Spawns 2 AP Crossbows.' },
+    stable:       { id:'stable',       name:'Knight Stable',   kind:'building', bType:'barracks', w:5, h:4, cost:125, hp:360, unit:'knight',   count:1, interval:9.5, desc:'5×4: Spawns Armored Knights.' },
+    siegeworks:   { id:'siegeworks',   name:'Siege Works',     kind:'building', bType:'barracks', w:5, h:4, cost:145, hp:340, unit:'catapult', count:1, interval:12.0,desc:'5×4: Builds Siege Catapults.' },
+    airship_yard: { id:'airship_yard', name:'Airship Yard',    kind:'building', bType:'barracks', w:5, h:4, cost:165, hp:370, unit:'airship',  count:1, interval:13.0,desc:'5×4: Builds flying Siege Airships.' },
+    forge:        { id:'forge',        name:'Rune Forge',      kind:'building', bType:'support',  w:3, h:3, cost:85,  hp:230, desc:'3×3: Adj. +30% Dmg & spawns Blacksmith.' },
+    clockwork:    { id:'clockwork',    name:'Clockwork',       kind:'building', bType:'support',  w:2, h:2, cost:90,  hp:220, desc:'2×2: Adj. Unit Producers +35% speed.' },
+    shrine:       { id:'shrine',       name:'Healing Shrine',  kind:'building', bType:'support',  w:3, h:3, cost:80,  hp:220, desc:'3×3: Pulses heal to units.' },
+    spire:        { id:'spire',        name:'Arcane Spire',    kind:'building', bType:'support',  w:4, h:4, cost:140, hp:380, range:220, dmg:34, cd:1.1, splash:32, desc:'4×4: Long-range splash AP tower.' },
+    drop_knight:  { id:'drop_knight',  name:'Knight Vanguard', kind:'unit',     bType:'unit',     cost:95,  unit:'knight',   count:2, desc:'Deploy 2 Armored Knights.' },
+    drop_airship: { id:'drop_airship', name:'Sky Dreadnought', kind:'unit',     bType:'unit',     cost:160, unit:'airship',  count:1, desc:'Deploy 1 flying Siege Airship anywhere.' },
+    barrage:      { id:'barrage',      name:'Meteor Strike',   kind:'spell',    bType:'spell',    cost:85,  radius:95, dmg:120, desc:'120 AoE damage anywhere.' },
+    banner:       { id:'banner',       name:'War Banner',      kind:'spell',    bType:'spell',    cost:70,  radius:98, dur:9,   desc:'+45% Atk & Speed in area.' },
+    repair:       { id:'repair',       name:'Field Repair',    kind:'spell',    bType:'spell',    cost:65,  radius:98, heal:190,desc:'Heal 190 HP to buildings.' },
+    pot_of_greed: { id:'pot_of_greed', name:'Pot of Greed',    kind:'spell',    bType:'spell',    cost:110, radius:36, desc:'Draw 2 cards immediately!' },
+    assassins:    { id:'assassins',    name:'Shadow Blades',   kind:'unit',     bType:'titan',    cost:155, unit:'assassin', count:3, titan:true, desc:'ELITE: 3 AP Assassins (cycles!).' },
+    wyvern:       { id:'wyvern',       name:'Crimson Wyvern',  kind:'unit',     bType:'titan',    cost:195, unit:'wyvern',   count:1, titan:true, desc:'TITAN: Splash flyer (cycles!).' },
+    colossus:     { id:'colossus',     name:'Iron Colossus',   kind:'unit',     bType:'titan',    cost:215, unit:'colossus', count:1, titan:true, desc:'TITAN: Cleave tank (cycles!).' },
 
     sun_paladins:  { id:'sun_paladins',  name:'Sunbound Paladins', kind:'unit',     bType:'titan',   rare:true, unit:'paladin', count:3, titan:true, desc:'RARE: 3 Golden cleave Paladins!' },
     astral_rangers:{ id:'astral_rangers',name:'Astral Rangers',    kind:'unit',     bType:'unit',    rare:true, unit:'ranger',  count:4, titan:true, desc:'RARE: 4 rapid-fire long-range AP Rangers!' },
@@ -96,8 +99,8 @@
     'farm','farm','farm','mine','mine','barracks','barracks','watchtower','watchtower','wall'
   ];
   const SHOP_WEIGHTS = [
-    ['estate',6],['windmill',7],['range',8],['stable',7],['siegeworks',6],['forge',8],['clockwork',7],['shrine',7],
-    ['spire',5],['drop_knight',8],['barrage',7],['banner',6],['repair',6],['pot_of_greed',7],['assassins',4.5],['wyvern',3.5],['colossus',3.5]
+    ['estate',6],['windmill',7],['range',8],['stable',7],['siegeworks',6],['airship_yard',6],['forge',8],['clockwork',7],['shrine',7],
+    ['spire',5],['drop_knight',8],['drop_airship',6],['barrage',7],['banner',6],['repair',6],['pot_of_greed',7],['assassins',4.5],['wyvern',3.5],['colossus',3.5]
   ];
   const AI_PROFILES = {
     chill:  { startGold:50, baseInc:0.45, econMult:0.75, drawInt:6.4, playInt:2.6, shopInt:7.0, startTower:false, minX:215 },
@@ -394,7 +397,7 @@
     const def = UNITS[unitId], bns = state.bonuses[owner] || { hpMult:1, armor:0, overheal:0 };
     let ux = Math.max(TILE*5, Math.min(WW - TILE*5, x + (Math.random()-0.5)*22));
     let uy = Math.max(TILE*5, Math.min(WH - TILE*5, y + (Math.random()-0.5)*22));
-    if (unitId !== 'wyvern' && isBlocked(Math.floor(ux/TILE), Math.floor(uy/TILE))) { ux = x; uy = y; }
+    if (!def.flying && isBlocked(Math.floor(ux/TILE), Math.floor(uy/TILE))) { ux = x; uy = y; }
     const maxHp = Math.round(def.hp * (def.worker ? 1 : bns.hpMult));
     state.units.push({
       id: state.nextId++, owner, unitId, x: ux, y: uy, hp: maxHp, maxHp,
@@ -439,7 +442,7 @@
     }
     if (c.kind === 'unit') {
       let sx = wx, sy = wy;
-      if (c.unit !== 'wyvern') {
+      if (!UNITS[c.unit]?.flying) {
         const open = findOpenSpot(wx, wy);
         if (!open) return false;
         sx = open.x; sy = open.y;
@@ -593,10 +596,10 @@
 
   function stepCam(rawDt) {
     const sp = (680 / cam.zoom) * rawDt;
-    if (keys['ArrowUp']) cam.y -= sp;
-    if (keys['ArrowDown']) cam.y += sp;
-    if (keys['ArrowLeft']) cam.x -= sp;
-    if (keys['ArrowRight']) cam.x += sp;
+    if (keys['ArrowUp'] || keys['KeyW']) cam.y -= sp;
+    if (keys['ArrowDown'] || keys['KeyS']) cam.y += sp;
+    if (keys['ArrowLeft'] || keys['KeyA']) cam.x -= sp;
+    if (keys['ArrowRight'] || keys['KeyD']) cam.x += sp;
     clampCam();
   }
 
@@ -790,7 +793,7 @@
       if (u.bannerTimer > 0) u.bannerTimer -= dt;
       if (u.slowTimer > 0) u.slowTimer -= dt;
       const ugx = Math.floor(u.x/TILE), ugy = Math.floor(u.y/TILE);
-      u.inWater = u.unitId !== 'wyvern' && isWater(ugx, ugy);
+      u.inWater = !def.flying && isWater(ugx, ugy);
       const haste = (u.bannerTimer>0?1.5:1.0) * (u.slowTimer>0?0.35:1.0);
       const moveSpd = def.spd * haste * myBns.move * (u.inWater ? 0.5 : 1.0);
       u.atkCd -= dt * haste * myBns.atkSpd;
@@ -888,7 +891,7 @@
           }
           if (!tgt) {
             const gx = pb.x + Math.cos(u.order.angle)*pRad, gy = pb.y + Math.sin(u.order.angle)*pRad;
-            if (isBlocked(Math.floor(gx/TILE), Math.floor(gy/TILE))) u.order.angle += dt*3.5;
+            if (!def.flying && isBlocked(Math.floor(gx/TILE), Math.floor(gy/TILE))) u.order.angle += dt*3.5;
             else if (Math.hypot(gx-u.x, gy-u.y) < 42) u.order.angle += dt*(moveSpd/pRad);
             patrolGoal = { x: Math.max(TILE*4, Math.min(WW-TILE*4, pb.x+Math.cos(u.order.angle)*pRad)), y: Math.max(TILE*4, Math.min(WH-TILE*4, pb.y+Math.sin(u.order.angle)*pRad)) };
           }
@@ -923,7 +926,12 @@
             u.atkCd = def.cd; const dmg = u.dmg * (u.bannerTimer>0?1.45:1.0);
             if (def.range > 40) {
               sfxAt(def.splash ? 'boom' : 'bow', u.x, u.y);
-              state.projectiles.push({ owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB, spd:def.splash?245:350, dmg, cls:def.cls, ap:def.ap, splash:def.splash, color:u.unitId==='wyvern'?'#fb923c':(u.owner===1?'#67e8f9':'#fda4af'), attUnit:u });
+              state.projectiles.push({
+                owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB,
+                spd:def.splash?245:350, dmg, cls:def.cls, ap:def.ap, splash:def.splash,
+                color: u.unitId==='wyvern' ? '#fb923c' : (u.unitId==='airship' ? '#f5c451' : (u.owner===1?'#67e8f9':'#fda4af')),
+                attUnit:u
+              });
             } else if (def.splash > 0) {
               addRing(tgt.x, tgt.y, def.splash/TILE, '#fb923c'); sfxAt('boom', tgt.x, tgt.y);
               for (const e of state.units) if (e.owner!==u.owner && e.owner!==3 && Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) applyDmg(e,dmg,def.cls,def.ap,false,u.owner,false,u);
@@ -948,7 +956,14 @@
         const fg = flow[u.owner], gx = Math.max(0, Math.min(COLS-1, ugx)), gy = Math.max(0, Math.min(ROWS-1, ugy));
         let tx = u.owner === 1 ? WW - TILE*75 : TILE*75, ty = u.y;
         const curD = fg ? fg[gy*COLS+gx] : -1;
-        if (curD > 0) {
+        if (def.flying) {
+          let bestB = null, bestBD = Infinity;
+          for (const b of state.buildings) if (b.owner !== u.owner) {
+            const d = Math.hypot(b.x - u.x, b.y - u.y);
+            if (d < bestBD) { bestBD = d; bestB = b; }
+          }
+          if (bestB) { tx = bestB.x; ty = bestB.y; }
+        } else if (curD > 0) {
           let bestD = curD, bx = gx, by = gy;
           for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
             const nx = gx+dx, ny = gy+dy;
@@ -964,7 +979,7 @@
         u.wanderX = u.x; u.wanderY = u.y;
       }
 
-      if (u.unitId !== 'wyvern') {
+      if (!def.flying) {
         const gx = Math.floor(u.x/TILE), gy = Math.floor(u.y/TILE);
         for (let oy=-1;oy<=1;oy++) for (let ox=-1;ox<=1;ox++) {
           const rx = gx+ox, ry = gy+oy;
@@ -1109,7 +1124,7 @@
         ART.drawIsoPoly(ctx, gx, gy, w, h, !chk.ok ? 'rgba(251,113,133,0.34)' : (offVeinMine ? 'rgba(245,196,81,0.28)' : 'rgba(103,232,249,0.28)'), !chk.ok ? '#fb7185' : (offVeinMine ? '#f5c451' : '#67e8f9'), 2);
         if (['forge','clockwork','windmill','sanctum'].includes(dragCard.id)) ART.drawIsoPoly(ctx, gx - 2, gy - 2, w + 4, h + 4, null, 'rgba(74,222,128,0.65)', 1.5);
       } else {
-        const badUnit = c.kind === 'unit' && c.unit !== 'wyvern' && !findOpenSpot(mouse.wx, mouse.wy);
+        const badUnit = c.kind === 'unit' && !UNITS[c.unit]?.flying && !findOpenSpot(mouse.wx, mouse.wy);
         ART.drawIsoEllipse(ctx, mouse.wx/TILE, mouse.wy/TILE, (c.radius || 28)/TILE,
           badUnit || c.kind==='spell' ? 'rgba(251,113,133,0.18)' : 'rgba(103,232,249,0.16)',
           badUnit || c.kind==='spell' ? '#fb7185' : '#67e8f9');
@@ -1140,11 +1155,12 @@
           ctx.beginPath(); ctx.ellipse(p.x, p.y+2, def.r+3, (def.r+3)*0.5, 0, 0, Math.PI*2); ctx.stroke();
         }
         ART.drawUnit(ctx, u, def, p.x, p.y);
-        if (u.hp < u.maxHp || u.oh > 0 || def.titan) {
-          const w = def.r*2+2; ctx.fillStyle = '#090d14'; ctx.fillRect(p.x-w/2, p.y-def.sz*0.95, w, 3);
+        if (u.hp < u.maxHp || u.oh > 0 || def.titan || def.flying) {
+          const w = def.r*2+2, hpY = p.y - (u.unitId === 'airship' ? def.sz * 1.06 : def.sz * 0.95);
+          ctx.fillStyle = '#090d14'; ctx.fillRect(p.x-w/2, hpY, w, 3);
           ctx.fillStyle = u.owner === 3 ? '#f5c451' : (u.owner === myId ? '#4ade80' : '#fb7185');
-          ctx.fillRect(p.x-w/2, p.y-def.sz*0.95, w*Math.max(0, u.hp/u.maxHp), 3);
-          if (u.oh > 0) { ctx.fillStyle = '#67e8f9'; ctx.fillRect(p.x-w/2, p.y-def.sz*0.95-2.5, w*Math.min(1, u.oh/25), 2); }
+          ctx.fillRect(p.x-w/2, hpY, w*Math.max(0, u.hp/u.maxHp), 3);
+          if (u.oh > 0) { ctx.fillStyle = '#67e8f9'; ctx.fillRect(p.x-w/2, hpY-2.5, w*Math.min(1, u.oh/25), 2); }
         }
       }
     }
@@ -1279,11 +1295,12 @@
     const tip = document.getElementById('tip');
     if (e.target !== cvs || dragCard || mouse.dragging || rightDrag?.moved || shopOpen || chestOpen) { tip.style.display = 'none'; return; }
 
-    let hovU = null, bestUD = 16;
+    let hovU = null, bestUD = 18;
     for (const u of state.units) {
       const def = UNITS[u.unitId], pt = ART.gridToIso(u.x / TILE, u.y / TILE);
-      const d = Math.hypot(pt.x - mouse.ix, (pt.y - def.sz * 0.25) - mouse.iy);
-      if (d <= Math.max(12, def.r + 4) && d < bestUD) { bestUD = d; hovU = u; }
+      const cy = pt.y - (def.flying ? def.sz * 0.42 : def.sz * 0.25);
+      const d = Math.hypot(pt.x - mouse.ix, cy - mouse.iy);
+      if (d <= Math.max(14, def.r + 6) && d < bestUD) { bestUD = d; hovU = u; }
     }
     if (hovU) {
       const def = UNITS[hovU.unitId], bns = state.bonuses[hovU.owner] || { dmg:1, move:1 };
@@ -1293,6 +1310,7 @@
       const spd = Math.round(def.spd * bns.move * (hovU.inWater ? 0.5 : 1) * (hovU.slowTimer > 0 ? 0.35 : 1) * (hovU.bannerTimer > 0 ? 1.5 : 1));
       const tags = [];
       if (def.ap) tags.push('AP'); if (def.splash > 0) tags.push('Splash');
+      if (def.flying) tags.push('<span style="color:var(--cyn)">Flying</span>');
       if (hovU.unitId === 'blacksmith') tags.push('<span style="color:var(--gold)">Repairs & +50 OH</span>');
       if (hovU.order?.type === 'patrol') tags.push('<span style="color:var(--cyn)">Patrolling</span>');
       if (hovU.bannerTimer > 0) tags.push('<span style="color:var(--gold)">Banner!</span>');
@@ -1367,7 +1385,7 @@
         const c = CARDS[dragCard.id];
         if (pvpMode === 'guest') {
           const gx = Math.floor(mouse.wx/TILE - ((c.w||2)-1)/2), gy = Math.floor(mouse.wy/TILE - ((c.h||2)-1)/2);
-          const ok = c.kind === 'building' ? canPlace(2, dragCard.id, gx, gy).ok : (c.kind !== 'unit' || c.unit === 'wyvern' || !!findOpenSpot(mouse.wx, mouse.wy));
+          const ok = c.kind === 'building' ? canPlace(2, dragCard.id, gx, gy).ok : (c.kind !== 'unit' || !!UNITS[c.unit]?.flying || !!findOpenSpot(mouse.wx, mouse.wy));
           if (ok) {
             NET.send({ type:'DEPLOY', idx:dragCard.idx, id:dragCard.id, gx, gy, wx:Math.round(mouse.wx), wy:Math.round(mouse.wy) });
             state.p[2].hand.splice(dragCard.idx, 1);
@@ -1381,14 +1399,23 @@
       dragCard = null; document.getElementById('ghost').style.display = 'none'; renderHUD(); return;
     }
     if (e.button === 0 && mouse.down) {
+      const hitUnit = (u) => {
+        const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId];
+        const lift = def.flying ? def.sz * 0.42 : 4;
+        return Math.min(Math.hypot(pt.x-mouse.ix, pt.y-mouse.iy), Math.hypot(pt.x-mouse.ix, (pt.y-lift)-mouse.iy)) <= def.r + 12;
+      };
       if (mouse.dragging && mouse.dragStart) {
         const x1 = Math.min(mouse.dragStart.ix, mouse.ix), x2 = Math.max(mouse.dragStart.ix, mouse.ix);
         const y1 = Math.min(mouse.dragStart.iy, mouse.iy), y2 = Math.max(mouse.dragStart.iy, mouse.iy);
         state.selectedUnits.clear();
-        for (const u of state.units) if (u.owner === myId) { const pt = ART.gridToIso(u.x/TILE, u.y/TILE); if (pt.x>=x1&&pt.x<=x2&&pt.y>=y1&&pt.y<=y2) state.selectedUnits.add(u.id); }
+        for (const u of state.units) if (u.owner === myId) {
+          const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId];
+          const cy = pt.y - (def.flying ? def.sz * 0.42 : 0);
+          if (pt.x>=x1 && pt.x<=x2 && ((pt.y>=y1 && pt.y<=y2) || (cy>=y1 && cy<=y2))) state.selectedUnits.add(u.id);
+        }
       } else if (e.target === cvs) {
         if (state.selectedUnits.size > 0) {
-          const eu = state.units.find(u => (u.owner === opId || u.owner === 3) && Math.hypot(ART.gridToIso(u.x/TILE,u.y/TILE).x-mouse.ix, ART.gridToIso(u.x/TILE,u.y/TILE).y-mouse.iy) <= UNITS[u.unitId].r + 12);
+          const eu = state.units.find(u => (u.owner === opId || u.owner === 3) && hitUnit(u));
           const eb = !eu ? getBldgAt(mouse.gx, mouse.gy) : null;
           const tgt = eu || (eb && eb.owner === opId ? eb : null);
           const patrol = (!eu && eb && eb.owner === myId) ? eb : null;
@@ -1405,7 +1432,7 @@
           else addRing(mouse.wx, mouse.wy, 0.8, tgt ? '#fb7185' : '#4ade80', false);
           sfxUI('order');
         } else {
-          for (const u of state.units) if (u.owner === myId) { const pt = ART.gridToIso(u.x/TILE, u.y/TILE); if (Math.hypot(pt.x-mouse.ix, pt.y-mouse.iy) <= UNITS[u.unitId].r + 10) { state.selectedUnits.add(u.id); break; } }
+          for (const u of state.units) if (u.owner === myId && hitUnit(u)) { state.selectedUnits.add(u.id); break; }
         }
       }
       mouse.down = false; mouse.dragging = false; mouse.dragStart = null;
@@ -1464,10 +1491,13 @@
   window.addEventListener('keydown', e => {
     if (document.activeElement?.tagName === 'INPUT') return;
     keys[e.code] = true;
-    if (e.code === 'KeyA' && !e.repeat) {
-      state.selectedUnits.clear();
-      for (const u of state.units) if (u.owner === myId && !UNITS[u.unitId].worker) state.selectedUnits.add(u.id);
-      sfxUI('order');
+    if ((e.code === 'AltLeft' || e.code === 'AltRight') && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      if (!e.repeat && state) {
+        state.selectedUnits.clear();
+        for (const u of state.units) if (u.owner === myId && !UNITS[u.unitId].worker) state.selectedUnits.add(u.id);
+        sfxUI('order');
+      }
     }
     if (e.code === 'KeyP' && !e.repeat) {
       state.peaceful[myId] = !state.peaceful[myId];
@@ -1475,11 +1505,15 @@
       sfxUI('order');
     }
     if (e.code === 'Space' && !pvpMode) { e.preventDefault(); paused = !paused; document.getElementById('b-pause').classList.toggle('active', paused); }
-    if (e.code === 'Tab' || e.code === 'KeyB') { e.preventDefault(); if (!chestOpen) toggleShop(); }
+    if ((e.code === 'Tab' && !e.altKey) || e.code === 'KeyB') { e.preventDefault(); if (!chestOpen) toggleShop(); }
     if (e.code === 'KeyM') toggleMute();
     if (e.code === 'Escape') { if (shopOpen) toggleShop(false); else state.selectedUnits.clear(); }
   });
-  window.addEventListener('keyup', e => { keys[e.code] = false; });
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (e.code === 'AltLeft' || e.code === 'AltRight') e.preventDefault();
+  });
+  window.addEventListener('blur', () => { keys = {}; });
 
   document.getElementById('b-reroll').onclick = () => {
     if (state.gold[myId] < 8) return;
