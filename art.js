@@ -304,20 +304,22 @@ window.ART = (() => {
 
   function drawUnit(g, u, def, ix, iy) {
     const tc = teamCols(u.owner), bob = Math.sin(u.walkPhase) * 1.1;
+    const isAir = u.unitId === 'airship';
     if (u.inWater) {
       g.strokeStyle = 'rgba(165,243,252,0.75)'; g.lineWidth = 1.4;
       g.beginPath(); g.ellipse(ix, iy + 2, def.r * 0.75, def.r * 0.38, 0, 0, Math.PI * 2); g.stroke();
     } else {
-      g.fillStyle = 'rgba(8,14,16,0.45)';
-      g.beginPath(); g.ellipse(ix, iy + 2, def.r * 0.65, def.r * 0.32, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = isAir ? 'rgba(8,14,16,0.32)' : 'rgba(8,14,16,0.45)';
+      g.beginPath(); g.ellipse(ix, iy + 2, def.r * (isAir ? 0.85 : 0.65), def.r * (isAir ? 0.42 : 0.32), 0, 0, Math.PI * 2); g.fill();
     }
 
     if (hasImg(u.unitId)) {
       const im = IMG[u.unitId];
-      const mult = (def.sz >= 35) ? 0.68 : 0.58;
+      const mult = isAir ? 0.90 : ((def.sz >= 35) ? 0.68 : 0.58);
       const scale = (def.sz * mult) / im.naturalHeight;
       const w = im.naturalWidth * scale, h = im.naturalHeight * scale;
-      const dx = Math.round(-w / 2), dy = Math.round(-h + 3), dw = Math.round(w), dh = Math.round(h);
+      const lift = isAir ? 7 : 0;
+      const dx = Math.round(-w / 2), dy = Math.round(-h + 3 - lift), dw = Math.round(w), dh = Math.round(h);
       const mask = (u.owner === 1 || u.owner === 2) ? getGlowMask(u.unitId, u.owner) : null;
 
       g.save();
@@ -384,11 +386,12 @@ window.ART = (() => {
       g.fillStyle = tc.main; g.fillRect(-5, -8, 10, 14);
       g.fillStyle = '#1e293b'; g.fillRect(-4, -14, 9, 7); g.fillStyle = '#fb923c'; g.fillRect(4, -11, 4, 3);
     } else if (u.unitId === 'airship') {
-      const hover = Math.sin(u.walkPhase * 0.9) * 2;
-      g.translate(0, -10 + hover);
-      g.fillStyle = tc.dark; g.fillRect(-15, -10, 4, 8); // tail fin
-      g.fillStyle = '#cbd5e1'; g.beginPath(); g.ellipse(0, -7, 14, 8, 0, 0, Math.PI * 2); g.fill(); // balloon
-      g.fillStyle = tc.main; g.fillRect(-10, -9, 20, 4); // team band
+      const hover = Math.sin(u.walkPhase * 0.9) * 2.5;
+      g.scale(1.85, 1.85);
+      g.translate(0, -14 + hover);
+      g.fillStyle = tc.dark; g.fillRect(-16, -10, 5, 8); // tail fin
+      g.fillStyle = '#cbd5e1'; g.beginPath(); g.ellipse(0, -7, 15, 9, 0, 0, Math.PI * 2); g.fill(); // balloon
+      g.fillStyle = tc.main; g.fillRect(-11, -9, 22, 4); // team band
       g.fillStyle = '#78350f'; g.fillRect(-7, 2, 14, 6); // wooden gondola
       g.fillStyle = '#f5c451'; g.fillRect(5, 3, 5, 3); // nose cannon
       g.fillStyle = '#94a3b8'; g.fillRect(-11, 2, 3, 6); // propeller
@@ -467,7 +470,13 @@ window.ART = (() => {
     } else if (c.kind === 'unit') {
       const cnt = Math.min(3, c.count);
       for (let i = 0; i < cnt; i++) {
-        drawUnit(g, { owner:LOCAL_OWNER, unitId:c.unit, facing:1, walkPhase:0 }, { r:9, sz:c.titan ? 48 : 34, ap:true }, W/2 + (i - (cnt-1)/2)*28, H - 18);
+        drawUnit(
+          g,
+          { owner:LOCAL_OWNER, unitId:c.unit, facing:1, walkPhase:0 },
+          { r:9, sz: c.unit === 'airship' ? 42 : (c.titan ? 48 : 34), ap:true },
+          W/2 + (i - (cnt-1)/2)*28,
+          c.unit === 'airship' ? H - 14 : H - 18
+        );
       }
     } else {
       g.fillStyle = c.id === 'pot_of_greed' ? '#22c55e' : (c.id === 'frost_nova' ? '#67e8f9' : (c.id === 'chronomancer' ? '#c4b5fd' : (c.id === 'barrage' ? '#fb7185' : (c.id === 'banner' ? '#f5c451' : '#4ade80'))));
