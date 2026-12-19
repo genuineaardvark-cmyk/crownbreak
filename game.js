@@ -1,4 +1,4 @@
-// game.js — Full Latest: Fixed Guest Building/Unit Placement, 370x244 Map, Overhealth, Workers, Wildlife & PvP
+// game.js — Full Latest: 1-Min Shop/Chest Unit Lock, Fixed Placement, Overhealth, Workers, Wildlife & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -118,9 +118,11 @@
     return a;
   }
   function rollShop() {
-    const tot = SHOP_WEIGHTS.reduce((s, [,w]) => s + w, 0);
+    const early = !state || state.time < 60;
+    const pool = early ? SHOP_WEIGHTS.filter(([id]) => CARDS[id].kind !== 'unit') : SHOP_WEIGHTS;
+    const tot = pool.reduce((s, [,w]) => s + w, 0);
     let r = Math.random() * tot;
-    for (const [id, w] of SHOP_WEIGHTS) { r -= w; if (r <= 0) return id; }
+    for (const [id, w] of pool) { r -= w; if (r <= 0) return id; }
     return 'range';
   }
 
@@ -191,6 +193,7 @@
   }
 
   function initGame(mode = null) {
+    state = null;
     pvpMode = mode;
     myId = pvpMode === 'guest' ? 2 : 1;
     opId = myId === 1 ? 2 : 1;
@@ -236,7 +239,7 @@
         { gx:250,gy:50,w:3,h:3 }, { gx:250,gy:190,w:3,h:3 },{ gx:284,gy:50,w:3,h:3 }, { gx:284,gy:190,w:3,h:3 },
         { gx:308,gy:120,w:3,h:3 },{ gx:330,gy:50,w:3,h:3 }, { gx:330,gy:190,w:3,h:3 }
       ],
-      mapTowers, chests: [], chestTimer: 55, wildTimer: 25,
+      mapTowers, chests: [], chestTimer: 60, wildTimer: 25,
       buildings: [], units: [], projectiles: [], effects: [],
       p: { 1: makePlayerState(), 2: makePlayerState() },
       aiPlayTimer: 2.0, aiShopTimer: prof.shopInt, selectedUnits: new Set(), nextId: 1
@@ -247,7 +250,6 @@
       placeBuilding(1, 'barracks', 75, 120, true); placeBuilding(1, 'farm', 70, 112, true); placeBuilding(1, 'watchtower', 83, 121, true);
       placeBuilding(2, 'barracks', 295, 120, true); placeBuilding(2, 'farm', 300, 112, true);
       if (pvpMode === 'host' || prof.startTower) placeBuilding(2, 'watchtower', 289, 121, true);
-      spawnChest(true);
       for (let i = 0; i < 8; i++) spawnWildlife('deer');
       for (let i = 0; i < 5; i++) spawnWildlife('bear');
       for (let i = 0; i < 4; i++) spawnWildlife('dryad');
@@ -584,7 +586,7 @@
     }
     if ((state.aiShopTimer -= dt) <= 0) {
       state.aiShopTimer = prof.shopInt * (0.8 + Math.random()*0.4);
-      const aff = SHOP_WEIGHTS.map(([id]) => id).filter(id => state.gold[2] >= CARDS[id].cost);
+      const aff = SHOP_WEIGHTS.map(([id]) => id).filter(id => state.gold[2] >= CARDS[id].cost && (state.time >= 60 || CARDS[id].kind !== 'unit'));
       if (aff.length) { const pick = aff[Math.floor(Math.random()*aff.length)]; state.gold[2] -= CARDS[pick].cost; giveCardToHand(2, pick); }
     }
   }
@@ -798,7 +800,8 @@
           const ch = state.chests[ci];
           if (Math.hypot(u.x - ch.x, u.y - ch.y) <= 28) {
             state.chests.splice(ci, 1); addRing(ch.x, ch.y, 2.2, '#f5c451');
-            const choices = shuffle(CHEST_POOL).slice(0, 3);
+            const cPool = state.time < 60 ? CHEST_POOL.filter(id => CARDS[id].kind !== 'unit') : CHEST_POOL;
+            const choices = shuffle(cPool).slice(0, 3);
             if (u.owner === 1) openChestModal(choices);
             else if (pvpMode === 'host') { state.p[2].pendingChest = choices; netEvents.push({ t:'chest', choices }); }
             else giveCardToHand(2, choices[0]);
@@ -1429,7 +1432,11 @@
         if (pvpMode === 'host') handleHostAction(msg);
         else if (pvpMode === 'guest' && msg.type === 'SNAP') applyGuestSnapshot(msg);
       },
-      onClose: (reason) => { if (pvpMode) { alert(reason); initGame(null); } }
+      onClose: (reason) => {
+        document.getElementById('pvp-status').textContent = reason;
+        document.getElementById('pvp-code-box').style.display = 'none';
+        if (pvpMode) { alert(reason); initGame(null); }
+      }
     });
   }
 
