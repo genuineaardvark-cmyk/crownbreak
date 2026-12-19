@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CROWNBREAK — Isometric RTS × Deckbuilder</title>
+<style>
+  :root { --bg:#0a1216; --panel:#131d24; --p2:#1a2831; --bd:#2d424d; --txt:#e8f2ee; --mut:#8faaa2; --gold:#f5c451; --blue:#5eead4; --red:#fb7185; --grn:#4ade80; --pur:#c4b5fd; --cyn:#67e8f9; }
+  * { box-sizing:border-box; user-select:none; -webkit-user-drag:none; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:Inter,system-ui,sans-serif; height:100vh; overflow:hidden; display:flex; flex-direction:column; }
+  #topbar { display:flex; align-items:center; justify-content:space-between; padding:6px 12px; background:rgba(15,24,30,0.95); border-bottom:1px solid var(--bd); font-size:12px; gap:8px; z-index:20; }
+  .grp { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  .pill { background:var(--p2); border:1px solid var(--bd); padding:4px 9px; border-radius:6px; font-weight:600; }
+  .btn, select.btn { background:var(--p2); color:var(--txt); border:1px solid var(--bd); padding:5px 10px; border-radius:6px; cursor:pointer; font-weight:600; font-size:12px; }
+  .btn:hover { border-color:var(--cyn); background:#233642; }
+  .btn.active { background:#1d4852; border-color:var(--cyn); color:#fff; }
+
+  #wrap { flex:1; position:relative; overflow:hidden; background:#091116; }
+  canvas#game { width:100%; height:100%; display:block; cursor:crosshair; image-rendering:pixelated; }
+  #tip { position:absolute; pointer-events:none; background:rgba(12,20,25,0.96); border:1px solid var(--bd); padding:7px 10px; border-radius:7px; font-size:12px; max-width:250px; display:none; z-index:35; line-height:1.38; box-shadow:0 8px 20px rgba(0,0,0,0.5); }
+  #guide { position:absolute; top:12px; right:14px; background:rgba(14,22,28,0.97); border:1px solid var(--bd); border-radius:9px; padding:12px 14px; font-size:12px; max-width:365px; display:none; z-index:40; line-height:1.45; }
+
+  #hud-float {
+    position:fixed; bottom:10px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:flex-end; gap:12px; z-index:25; pointer-events:none; max-width:96vw;
+  }
+  #hud-side {
+    pointer-events:auto; display:flex; flex-direction:column; gap:7px; align-items:stretch;
+    background:rgba(13,21,26,0.88); backdrop-filter:blur(6px); border:1px solid var(--bd);
+    border-radius:10px; padding:8px 10px; min-width:142px; flex-shrink:0;
+  }
+  #draw-bar-wrap { width:100%; height:7px; background:#1c2930; border-radius:4px; overflow:hidden; border:1px solid var(--bd); }
+  #draw-bar { height:100%; width:0%; background:var(--cyn); }
+  #b-shop { background:linear-gradient(135deg,#2a2414,#423315); border:1px solid #a8822a; color:var(--gold); padding:8px 12px; border-radius:8px; font-weight:800; font-size:13px; cursor:pointer; }
+  #b-shop:hover { filter:brightness(1.18); transform:translateY(-1px); }
+
+  #hand-row { display:flex; gap:10px; align-items:flex-end; pointer-events:auto; overflow-x:auto; max-width:calc(96vw - 165px); padding:14px 4px 2px; scrollbar-width:thin; }
+  .card {
+    pointer-events:auto; width:138px; height:192px; flex-shrink:0; background:linear-gradient(180deg,#1d2b36,#131c24);
+    border:2px solid #354c59; border-radius:10px; padding:7px; display:flex; flex-direction:column;
+    justify-content:space-between; cursor:grab; box-shadow:0 10px 24px rgba(0,0,0,0.55); transition:transform 0.12s, border-color 0.12s;
+  }
+  .card:hover { transform:translateY(-10px) scale(1.03); border-color:var(--cyn); z-index:5; }
+  .card.dim { opacity:0.45; cursor:not-allowed; }
+  .card.src { opacity:0.28; }
+  .t-econ { border-top:4px solid var(--gold); } .t-barracks { border-top:4px solid var(--blue); } .t-support { border-top:4px solid var(--grn); }
+  .t-unit { border-top:4px solid var(--cyn); } .t-titan { border-top:4px solid var(--pur); background:linear-gradient(180deg,#2b1d40,#181124); }
+  .t-spell { border-top:4px solid var(--red); } .t-rare { border-color:#f5c451; box-shadow:0 0 18px rgba(245,196,81,0.3); }
+
+  .ctop { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+  .cname { font-weight:800; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ccost { background:rgba(245,196,81,0.18); color:var(--gold); border:1px solid rgba(245,196,81,0.5); border-radius:4px; padding:1px 5px; font-weight:800; font-size:11px; }
+  canvas.art { width:100%; height:76px; border-radius:6px; border:1px solid rgba(255,255,255,0.12); image-rendering:pixelated; pointer-events:none; margin:4px 0; }
+  .ctag { font-size:9.5px; color:var(--mut); text-transform:uppercase; font-weight:700; letter-spacing:0.04em; }
+  .cdesc { font-size:10.5px; color:#d0e0da; line-height:1.25; pointer-events:none; flex:1; display:flex; align-items:center; }
+
+  .modal { position:fixed; inset:0; background:rgba(6,11,14,0.78); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:60; }
+  .mbox { background:var(--panel); border:1px solid var(--bd); border-radius:14px; padding:20px 24px; text-align:center; max-width:720px; box-shadow:0 18px 45px rgba(0,0,0,0.7); }
+  .mrow { display:flex; gap:14px; justify-content:center; margin:16px 0; flex-wrap:wrap; }
+  .mbox .card { cursor:pointer; }
+  .mbox .card:hover { transform:translateY(-6px) scale(1.04); }
+
+  #ghost { position:fixed; pointer-events:none; z-index:100; display:none; background:rgba(18,30,36,0.94); border:2px solid var(--cyn); border-radius:8px; padding:6px 10px; width:124px; text-align:center; font-size:11.5px; font-weight:700; }
+  #ghost.map { opacity:0.6; transform:scale(0.85); }
+  .fly-card { position:fixed; pointer-events:none; z-index:95; width:74px; height:98px; background:#172b36; border:2px solid var(--cyn); border-radius:8px; box-shadow:0 0 18px rgba(103,232,249,0.55); display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:10.5px; font-weight:700; color:#fff; transition:transform 0.55s cubic-bezier(.22,.9,.3,1), opacity 0.55s ease; }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="grp">
+    <strong>CROWNBREAK</strong>
+    <div class="pill">Gold: <span id="u-g" style="color:var(--gold)">0</span> <span id="u-inc" style="color:var(--mut);font-size:11px">(+0/s)</span></div>
+    <div class="pill" id="pill-wheat" style="display:none" title="Wheat (Farms/Estates) — auto-boosts next unit spawn">🌾 <span id="u-wh" style="color:#fde047">0</span> <span id="u-wh-inc" style="color:var(--mut);font-size:11px">(+0/s)</span></div>
+    <div class="pill" id="pill-stone" style="display:none" title="Stone (Quarries) — auto-repairs damaged buildings">🪨 <span id="u-st" style="color:#cbd5e1">0</span> <span id="u-st-inc" style="color:var(--mut);font-size:11px">(+0/s)</span></div>
+    <div class="pill">Yours: <span id="u-pb" style="color:var(--blue)">0</span></div>
+    <div class="pill">Enemy: <span id="u-eb" style="color:var(--red)">0</span></div>
+    <div class="pill" title="Neutral Map Monuments you are currently tapping">Monuments: <span id="u-tw" style="color:var(--cyn)">0/12</span></div>
+    <span style="color:var(--mut)">Left-drag/click: Select &amp; Direct • Right-drag: Pan • Scroll: Zoom</span>
+  </div>
+  <div class="grp">
+    <button class="btn" id="b-pvp" style="border-color:#7c6122;color:var(--gold)">⚔ PvP</button>
+    <select id="ai-diff" class="btn"><option value="chill" selected>AI: Chill</option><option value="normal">AI: Normal</option><option value="hard">AI: Hard</option></select>
+    <button class="btn active" id="b-sfx">🔊 SFX</button>
+    <button class="btn" id="b-guide">Guide</button>
+    <button class="btn" id="b-pause">Pause</button>
+    <button class="btn active" id="b-1x">1x</button>
+    <button class="btn" id="b-2x">2x</button>
+    <button class="btn" id="b-reset">New</button>
+  </div>
+</div>
+
+<div id="wrap">
+  <canvas id="game"></canvas>
+  <div id="tip"></div>
+  <div id="guide">
+    <b style="color:var(--gold)">Controls &amp; Rules</b><br>
+    • <b>Camera:</b> Right-click &amp; drag to pan (or WASD / Arrows / Minimap). Mouse wheel zooms.<br>
+    • <b>Units:</b> Left-drag to box-select, <code>Alt</code> selects all combat units, Left-click ground/enemy to direct or a friendly building to Patrol (+25 OH). <code>P</code> toggles Peaceful stance. Esc or short Right-click clears selection.<br>
+    • <b>20-Card Deck:</b> Playing cards costs <b>0 Gold</b>. Draw 1 every 4s (soft cap 5, max 15). Right-click a card to cycle it.<br>
+    • <b>Shop:</b> Click Shop (or <code>Tab</code> / <code>B</code>) to buy cards into your Hand—every bought card cycles permanently in your deck.<br>
+    • <b>Resources:</b> Farms make Wheat (auto-speeds up troop spawners) &amp; Quarries make Stone (auto-repairs damaged buildings).<br>
+    • <b>Water, Chests &amp; Monuments:</b> Water slows ground troops by 50% (flyers ignore it). Touch Chests for rare cards. Both sides can share Neutral Monument rings.
+  </div>
+</div>
+
+<div id="hud-float">
+  <div id="hud-side">
+    <div style="font-size:11px;font-weight:700;color:var(--mut);display:flex;justify-content:space-between">
+      <span id="u-hc">Hand 0/5</span><span id="u-deck" style="color:var(--txt)">20 | 0</span>
+    </div>
+    <div id="draw-bar-wrap"><div id="draw-bar"></div></div>
+    <button id="b-shop">🛒 Shop</button>
+  </div>
+  <div id="hand-row"></div>
+</div>
+
+<div class="modal" id="shop-modal">
+  <div class="mbox">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <h2 style="margin:0;color:var(--gold)">Royal Card Shop <span id="shop-gold" style="font-size:14px;color:var(--txt)"></span></h2>
+      <div class="grp">
+        <button class="btn" id="b-reroll" style="color:var(--gold);border-color:#7c6122">Reroll (8g)</button>
+        <button class="btn" id="b-shop-close">Close</button>
+      </div>
+    </div>
+    <p style="margin:6px 0 0;color:var(--mut);font-size:12px">Bought cards go straight into your Hand (or Discard if at 15 max) and cycle permanently in your deck.</p>
+    <div class="mrow" id="shop-row"></div>
+  </div>
+</div>
+
+<div class="modal" id="chest-modal">
+  <div class="mbox" style="border-color:var(--gold)">
+    <h2 style="margin:0;color:var(--gold)">✨ Treasure Chest Claimed!</h2>
+    <p style="margin:6px 0 0;color:var(--mut);font-size:12px">Choose 1 rare card to add to your Hand &amp; cycling deck—or Skip.</p>
+    <div class="mrow" id="chest-row"></div>
+    <button class="btn" id="b-chest-skip" style="padding:7px 20px">Skip</button>
+  </div>
+</div>
+
+<div class="modal" id="pvp-modal">
+  <div class="mbox" style="max-width:440px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0;color:var(--gold)">⚔ Friend PvP (Room Code)</h2>
+      <button class="btn" id="b-pvp-close">Close</button>
+    </div>
+    <p style="color:var(--mut);font-size:12px;margin:8px 0 14px">Host creates a 4-digit code. Send it to a friend to connect directly.</p>
+    <div style="display:flex;gap:8px;justify-content:center;margin-bottom:12px">
+      <button class="btn active" id="b-pvp-host" style="padding:8px 16px">Host Match</button>
+      <button class="btn" id="b-pvp-leave" style="display:none;border-color:var(--red);color:var(--red)">Leave PvP</button>
+    </div>
+    <div id="pvp-code-box" style="display:none;background:var(--p2);border:1px solid var(--bd);border-radius:8px;padding:10px;margin-bottom:12px">
+      <div style="font-size:11px;color:var(--mut)">ROOM CODE</div>
+      <div id="pvp-code" style="font-size:28px;font-weight:900;letter-spacing:4px;color:var(--cyn)">----</div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;align-items:center">
+      <input id="pvp-join-in" type="text" placeholder="4-digit code" maxlength="8" style="background:var(--p2);color:var(--txt);border:1px solid var(--bd);border-radius:6px;padding:7px 10px;width:130px;text-align:center;font-weight:700;font-size:14px" />
+      <button class="btn" id="b-pvp-join" style="padding:8px 14px">Join Match</button>
+    </div>
+    <div id="pvp-status" style="margin-top:12px;font-size:12px;color:var(--cyn);min-height:18px"></div>
+  </div>
+</div>
+
+<div class="modal" id="overlay">
+  <div class="mbox"><h1 id="otitle" style="margin:0 0 8px">VICTORY</h1><p id="omsg" style="color:var(--mut)"></p><button class="btn active" id="b-again" style="padding:9px 22px">Play Again</button></div>
+</div>
+
+<div id="ghost"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="art.js"></script>
+<script src="sfx.js"></script>
+<script src="net.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

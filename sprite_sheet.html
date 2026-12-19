@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CROWNBREAK — Full Asset &amp; Sprite Catalog (58)</title>
+<style>
+  :root { --bg:#0a1216; --panel:#131d24; --p2:#19262f; --bd:#2d424d; --txt:#e8f2ee; --mut:#8faaa2; --gold:#f5c451; --cyn:#67e8f9; --grn:#4ade80; --pur:#c4b5fd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:Inter,system-ui,sans-serif; padding:18px 22px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; border-bottom:1px solid var(--bd); padding-bottom:12px; }
+  h1 { margin:0; font-size:20px; color:var(--gold); }
+  .sub { font-size:12.5px; color:var(--mut); margin-top:4px; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .btn { background:var(--p2); color:var(--txt); border:1px solid var(--bd); padding:6px 12px; border-radius:7px; cursor:pointer; font-weight:600; font-size:12px; }
+  .btn:hover, .btn.active { border-color:var(--cyn); background:#1d3944; }
+  .section-title { margin:22px 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:0.07em; color:var(--cyn); font-weight:800; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(238px, 1fr)); gap:12px; }
+  .item { background:var(--panel); border:1px solid var(--bd); border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .item.rare { border-color:#8a6b25; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .fname { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11.5px; font-weight:700; color:var(--gold); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badges { display:flex; gap:4px; flex-shrink:0; }
+  .badge { font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; background:var(--p2); border:1px solid var(--bd); color:var(--cyn); }
+  .badge.rare { color:var(--gold); border-color:#7c6122; }
+  .badge.png { color:var(--grn); border-color:#266341; background:#122b1e; }
+  .badge.fb  { color:var(--mut); border-color:#2c3b44; }
+  canvas.preview { width:100%; height:120px; background:#1c3329; border:1px solid rgba(255,255,255,0.08); border-radius:7px; image-rendering:pixelated; display:block; }
+  .title { font-weight:700; font-size:13px; }
+  .desc { font-size:11.5px; color:var(--mut); line-height:1.35; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>CROWNBREAK — Full Asset &amp; Sprite Checklist (58)</h1>
+    <div class="sub">Drop transparent PNGs into <code>assets/&lt;name&gt;.png</code> and refresh to preview with live <code>art.js</code> (<span id="png-count">0/58</span> PNGs loaded).</div>
+  </div>
+  <div class="controls">
+    <button class="btn active" data-filter="all">All (58)</button>
+    <button class="btn" data-filter="unit">Units &amp; Wildlife (17)</button>
+    <button class="btn" data-filter="building">Buildings (19)</button>
+    <button class="btn" data-filter="special">Map &amp; Spells (8)</button>
+    <button class="btn" data-filter="terrain">Terrain &amp; Props (14)</button>
+    <button class="btn" id="btn-anim">Walk Bob: Off</button>
+  </div>
+</header>
+
+<div id="catalog"></div>
+
+<script src="art.js"></script>
+<script>
+(() => {
+  const ITEMS = [
+    // UNITS, WORKERS & WILDLIFE (17)
+    { id:'militia',    cat:'unit', name:'Militia',          tag:'Facing Right',  sz:22, r:9,  ap:false, own:1, desc:'Light swarm infantry. Iron pot-helm, wooden shield & spear.' },
+    { id:'crossbow',   cat:'unit', name:'Crossbowman',      tag:'Facing Right',  sz:22, r:9,  ap:true,  own:1, desc:'Ranged AP archer. Pointed hood, scarf & glowing crossbow bolt.' },
+    { id:'knight',     cat:'unit', name:'Knight',           tag:'Facing Right',  sz:25, r:11, ap:false, own:1, desc:'Armored tank. Steel plate, plumed greathelm, kite shield & blade.' },
+    { id:'catapult',   cat:'unit', name:'Catapult',         tag:'Facing Right',  sz:27, r:12, ap:false, own:1, desc:'Siege engine. Wheeled timber frame with throwing arm & stone orb.' },
+    { id:'airship',    cat:'unit', name:'Sky Airship',      tag:'Flying • Right',sz:30, r:13, ap:false, own:1, desc:'Airship Yard flyer. Armored dirigible balloon, gondola & splash cannon.' },
+    { id:'assassin',   cat:'unit', name:'Shadow Assassin',  tag:'Titan • Right', sz:23, r:10, ap:true,  own:1, desc:'Fast AP flanker. Dark crouched cloak, 3 glowing eyes & twin blades.' },
+    { id:'colossus',   cat:'unit', name:'Iron Colossus',    tag:'Titan • Right', sz:36, r:16, ap:false, own:1, desc:'Massive cleave golem. Horned pauldrons, chest rune & warhammer.' },
+    { id:'wyvern',     cat:'unit', name:'Crimson Wyvern',   tag:'Titan • Right', sz:36, r:15, ap:false, own:1, desc:'Flying splash drake. Wide flapping wings, horned head & crest.' },
+    { id:'paladin',    cat:'unit', name:'Sunbound Paladin', tag:'Rare • Right',  sz:26, r:12, ap:false, own:1, rare:true, desc:'Chest Rare. Golden plate armor, radiant shield & heavy blade.' },
+    { id:'ranger',     cat:'unit', name:'Astral Ranger',    tag:'Rare • Right',  sz:23, r:9,  ap:true,  own:1, rare:true, desc:'Chest Rare. Dark cloak, cyan scarf & luminous longbow.' },
+    { id:'eclipse',    cat:'unit', name:'Eclipse Colossus', tag:'Mythic • Right',sz:38, r:17, ap:true,  own:1, rare:true, desc:'Chest Mythic. Obsidian/gold ancient guardian with purple core.' },
+    { id:'blacksmith', cat:'unit', name:'Blacksmith',       tag:'Worker • Right',sz:22, r:9,  ap:false, own:1, desc:'Spawned by Rune Forge. Leather apron & hammer; repairs + adds 50 OH.' },
+    { id:'farmer',     cat:'unit', name:'Farmer',           tag:'Worker • Right',sz:20, r:8,  ap:false, own:1, desc:'Spawned by Farm/Estate. Straw hat & pitchfork; wanders fields.' },
+    { id:'miner',      cat:'unit', name:'Miner',            tag:'Worker • Right',sz:20, r:8,  ap:false, own:1, desc:'Spawned by Stone Quarry. Steel helmet with headlamp & pickaxe.' },
+    { id:'deer',       cat:'unit', name:'Wild Deer',        tag:'Wild • Right',  sz:22, r:9,  ap:false, own:3, desc:'Neutral wildlife. Flees from troops; grants +12g bounty.' },
+    { id:'bear',       cat:'unit', name:'Wild Bear',        tag:'Wild • Right',  sz:26, r:12, ap:false, own:3, desc:'Neutral wildlife. Territorial bruiser (340 HP); grants +25g bounty.' },
+    { id:'dryad',      cat:'unit', name:'Forest Dryad',     tag:'Wild • Right',  sz:24, r:10, ap:true,  own:3, desc:'Neutral wildlife. Blossom-crowned ranger; +25g & heals +40 HP on death.' },
+
+    // BUILDINGS (19)
+    { id:'farm',         cat:'building', name:'Farm',           tag:'4×4 Iso',  w:4, h:4, desc:'Starter econ (+0.9g/s, +1 Wheat/s). Sage plot with wheat & 3 Farmers.' },
+    { id:'mine',         cat:'building', name:'Gold Mine',      tag:'3×3 Iso',  w:3, h:3, desc:'Extractor (+2.0g/s on Vein, +1.0g/s off). Timber shaft & gold ore.' },
+    { id:'quarry',       cat:'building', name:'Stone Quarry',   tag:'3×3 Iso',  w:3, h:3, desc:'Stone producer (+1.2 Stone/s, +0.5g/s) & spawns 3 Miners.' },
+    { id:'wall',         cat:'building', name:'Stone Wall',     tag:'4×2 Iso',  w:4, h:2, desc:'Wide defensive battlement (620 HP) that taunts nearby foes.' },
+    { id:'barracks',     cat:'building', name:'Barracks',       tag:'4×4 Iso',  w:4, h:4, desc:'Militia spawner. Weathered slate garrison with glowing doorway.' },
+    { id:'watchtower',   cat:'building', name:'Watchtower',     tag:'2×2 Iso',  w:2, h:2, desc:'Basic AP defense tower (500 HP). Slender stone obelisk with watch-slit.' },
+    { id:'estate',       cat:'building', name:'Grand Estate',   tag:'6×6 Iso',  w:6, h:6, desc:'Mega farm (+2.4g/s, +2.5 Wheat/s). Blossom garden, manor & 3 Farmers.' },
+    { id:'windmill',     cat:'building', name:'Windmill',       tag:'4×4 Iso',  w:4, h:4, desc:'Econ booster (+45% adj. Output). Stone mill tower with sails.' },
+    { id:'range',        cat:'building', name:'Archery Range',  tag:'4×4 Iso',  w:4, h:4, desc:'Crossbow spawner. Carved pavilion draped in cherry blossoms.' },
+    { id:'stable',       cat:'building', name:'Knight Stable',  tag:'5×4 Iso',  w:5, h:4, desc:'Knight garrison. Wide stone & timber bastion for cavalry.' },
+    { id:'siegeworks',   cat:'building', name:'Siege Works',    tag:'5×4 Iso',  w:5, h:4, desc:'Catapult foundry. Heavy slate workshop with crane & gears.' },
+    { id:'airship_yard', cat:'building', name:'Airship Yard',   tag:'5×4 Iso',  w:5, h:4, desc:'Airship spawner (15s). Wide timber dock & mooring tower.' },
+    { id:'forge',        cat:'building', name:'Rune Forge',     tag:'3×3 Iso',  w:3, h:3, desc:'Adj. +30% Dmg / +2 Armor & spawns Blacksmith. Runic anvil.' },
+    { id:'clockwork',    cat:'building', name:'Clockwork',      tag:'2×2 Iso',  w:2, h:2, desc:'Adj. Barracks +35% spawn speed. Brass/stone time pillar.' },
+    { id:'shrine',       cat:'building', name:'Healing Shrine', tag:'3×3 Iso',  w:3, h:3, desc:'AoE healer (+11 HP/s). Mossy altar topped with emerald crystal.' },
+    { id:'spire',        cat:'building', name:'Arcane Spire',   tag:'4×4 Iso',  w:4, h:4, desc:'Long-range AP splash tower (630 HP). Tall monolith with cyan core.' },
+    { id:'sanctum',      cat:'building', name:'Blossom Sanctum',tag:'4×4 Rare', w:4, h:4, rare:true, desc:'Chest Rare. Huge AoE +25 HP/s, +10 Shield (units & bldgs) + adj. +35% Dmg.' },
+    { id:'monolith',     cat:'building', name:'Void Monolith',  tag:'4×4 Rare', w:4, h:4, rare:true, desc:'Chest Rare. Rapid-fire violet arcane splash obelisk (670 HP).' },
+    { id:'midas',        cat:'building', name:'Midas Vault',    tag:'3×3 Rare', w:3, h:3, rare:true, desc:'Chest Rare. Golden vault generating +3.8g/s anywhere.' },
+
+    // MAP & SPELLS (8)
+    { id:'maptower',     cat:'special', kind:'maptower', name:'Neutral Monument',  tag:'4×4 Iso',  w:4, h:4, desc:'Neutral relic with 4-tile ring; both sides can share its buff.' },
+    { id:'chest',        cat:'special', kind:'chest',    name:'Treasure Chest',    tag:'Map Prop', desc:'Spawns on map; touch with a unit to draft 1 of 3 rare cards.' },
+    { id:'barrage',      cat:'special', kind:'spell',    name:'Meteor Strike',     tag:'Card Art', bType:'spell', desc:'Card art: 120 AoE siege bombardment.' },
+    { id:'banner',       cat:'special', kind:'spell',    name:'War Banner',        tag:'Card Art', bType:'spell', desc:'Card art: +45% Attack & +50% Speed aura for 9s.' },
+    { id:'repair',       cat:'special', kind:'spell',    name:'Field Repair',      tag:'Card Art', bType:'spell', desc:'Card art: Heals 190 HP to buildings in area.' },
+    { id:'pot_of_greed', cat:'special', kind:'spell',    name:'Pot of Greed',      tag:'Card Art', bType:'spell', desc:'Card art: Immediately draw 2 cards (ignores soft cap 5).' },
+    { id:'frost_nova',   cat:'special', kind:'spell',    name:'Glacial Cataclysm', tag:'Rare Art', bType:'spell', rare:true, desc:'Chest Rare card art: 95 AoE dmg & 5.5s freeze.' },
+    { id:'chronomancer', cat:'special', kind:'spell',    name:'Time Weaver',       tag:'Rare Art', bType:'spell', rare:true, desc:'Chest Rare card art: Resets Barracks & +50% haste.' },
+
+    // TERRAIN & PROPS (14)
+    { id:'grass1', cat:'terrain', kind:'ground', name:'Meadow Grass 1',   tag:'2:1 Diamond', desc:'Base lush sage-emerald grass tile with soft pixel blades.' },
+    { id:'grass2', cat:'terrain', kind:'ground', name:'Meadow Grass 2',   tag:'2:1 Diamond', desc:'Clover & darker dappled moss grass variation.' },
+    { id:'grass3', cat:'terrain', kind:'ground', name:'Wildflower Grass', tag:'2:1 Diamond', desc:'Sage meadow speckled with yellow, cyan & pink wildflowers.' },
+    { id:'grass4', cat:'terrain', kind:'ground', name:'Tall Tuft Grass',  tag:'2:1 Diamond', desc:'Taller meadow tufts and fallen cherry-blossom petals.' },
+    { id:'road1',  cat:'terrain', kind:'ground', name:'Dirt Lane Path',   tag:'2:1 Diamond', desc:'Packed earthy brown-olive lane path with pebbles.' },
+    { id:'road2',  cat:'terrain', kind:'ground', name:'Flagstone Ruin',   tag:'2:1 Diamond', desc:'Cracked ancient slate pavers with moss in the seams.' },
+    { id:'water1', cat:'terrain', kind:'ground', name:'Shallow Pool',     tag:'2:1 Diamond', desc:'Luminous teal-cyan shallow water tile with ripples.' },
+    { id:'water2', cat:'terrain', kind:'ground', name:'Lilypad Water',    tag:'2:1 Diamond', desc:'Shallow cyan water with floating lotus pads / reeds.' },
+    { id:'rock1',  cat:'terrain', kind:'prop',   name:'Mossy Cliff',      tag:'2×2 Cliff',   desc:'Impassable weathered slate rock cluster capped with moss.' },
+    { id:'rock2',  cat:'terrain', kind:'prop',   name:'Jagged Crag',      tag:'2×2 Cliff',   desc:'Taller carved stone crag outcrop for ridge variety.' },
+    { id:'tree1',  cat:'terrain', kind:'prop',   name:'Cherry Blossom',   tag:'Ridge Prop',  desc:'Twisted dark trunk with pastel pink sakura canopy.' },
+    { id:'tree2',  cat:'terrain', kind:'prop',   name:'Spirit Tree',      tag:'Ridge Prop',  desc:'Gnarled mossy tree draped in vines & hanging talismans.' },
+    { id:'ruin1',  cat:'terrain', kind:'prop',   name:'Rune Pillar',      tag:'Ridge Prop',  desc:'Weathered ancient slate obelisk with faint cyan rune.' },
+    { id:'ruin2',  cat:'terrain', kind:'prop',   name:'Overgrown Arch',   tag:'Ridge Prop',  desc:'Crumbling mossy stone archway / fallen statue fragment.' }
+  ];
+
+  const IMGS = {};
+  const canvases = [];
+  let filter = 'all', anim = false, phase = 0;
+
+  function updateCount() {
+    const okN = ITEMS.filter(i => IMGS[i.id]?.ok).length;
+    document.getElementById('png-count').textContent = `${okN}/${ITEMS.length}`;
+  }
+
+  for (const it of ITEMS) {
+    const im = new Image();
+    im.ok = false;
+    im.onload = () => { im.ok = im.naturalWidth > 0; updateCount(); refreshBadges(); canvases.forEach(drawItem); };
+    im.src = `assets/${it.id}.png`;
+    IMGS[it.id] = im;
+  }
+
+  function refreshBadges() {
+    canvases.forEach(({ item, badge }) => {
+      const ok = IMGS[item.id]?.ok;
+      badge.className = `badge ${ok ? 'png' : 'fb'}`;
+      badge.textContent = ok ? 'PNG' : 'Fallback';
+    });
+  }
+
+  function drawItem(entry) {
+    const { item, cvs } = entry;
+    const g = cvs.getContext('2d'), W = cvs.width, H = cvs.height;
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, W, H);
+
+    if (item.kind !== 'spell' && item.kind !== 'ground') {
+      g.fillStyle = '#254236'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#2f5444'; g.fillRect(0, H * 0.45, W, H * 0.55);
+    }
+
+    if (item.cat === 'unit') {
+      const sc = item.sz >= 35 ? 1.55 : (item.sz >= 30 ? 1.85 : 2.15);
+      g.save();
+      g.translate(W / 2, H * 0.68);
+      g.scale(sc, sc);
+      ART.drawUnit(g, { owner: item.own, unitId: item.id, facing: 1, walkPhase: anim ? phase : 0, inWater: false }, { r: item.r, sz: item.sz, ap: item.ap }, 0, 0);
+      g.restore();
+    } else if (item.cat === 'building') {
+      ART.setGrid(8, 8);
+      const center = ART.gridToIso(item.w / 2, item.h / 2);
+      const sc = item.w >= 6 ? 0.50 : (item.w >= 5 ? 0.58 : (item.w >= 4 ? 0.68 : (item.w >= 3 ? 0.85 : 1.05)));
+      g.save();
+      g.translate(W / 2, H * 0.60);
+      g.scale(sc, sc);
+      g.translate(-center.x, -center.y);
+      ART.drawBuilding(g, { gx: 0, gy: 0, w: item.w, h: item.h, owner: 1, cardId: item.id });
+      g.restore();
+    } else if (item.kind === 'maptower') {
+      ART.setGrid(12, 12);
+      const center = ART.gridToIso(2, 2);
+      g.save();
+      g.translate(W / 2, H * 0.56);
+      g.scale(0.38, 0.38);
+      g.translate(-center.x, -center.y);
+      ART.drawMapTower(g, { gx: 0, gy: 0, w: 4, h: 4, rad: 4, p1: true, p2: false });
+      g.restore();
+    } else if (item.kind === 'chest') {
+      ART.setGrid(4, 4);
+      const center = ART.gridToIso(1, 1);
+      g.save();
+      g.translate(W / 2, H * 0.62);
+      g.scale(1.65, 1.65);
+      g.translate(-center.x, -center.y);
+      ART.drawChest(g, { id: 1, x: 20, y: 20 }, anim ? phase * 0.25 : 0);
+      g.restore();
+    } else if (item.kind === 'spell') {
+      ART.paintCardArt(cvs, { id: item.id, kind: 'spell', bType: item.bType, rare: item.rare });
+    } else if (item.cat === 'terrain') {
+      const im = IMGS[item.id];
+      if (im && im.ok) {
+        const s = Math.min((W - 24) / im.naturalWidth, (H - 14) / im.naturalHeight);
+        const w = im.naturalWidth * s, h = im.naturalHeight * s;
+        g.drawImage(im, Math.round((W - w) / 2), Math.round((H - h) / 2), Math.round(w), Math.round(h));
+        return;
+      }
+      ART.setGrid(4, 4);
+      const center = ART.gridToIso(1, 1);
+      g.save();
+      g.translate(W / 2, H * 0.58);
+      g.scale(2.1, 2.1);
+      g.translate(-center.x, -center.y);
+      if (item.kind === 'ground') {
+        const col = item.id.startsWith('water') ? '#266c78' : (item.id.startsWith('road') ? '#585d50' : '#325d4b');
+        ART.drawIsoPoly(g, 0, 0, 2, 2, col, 'rgba(255,255,255,0.12)', 0.6);
+        if (item.id === 'grass3') { g.fillStyle = '#f9a8d4'; g.fillRect(center.x - 6, center.y - 2, 2, 2); g.fillStyle = '#fef08a'; g.fillRect(center.x + 4, center.y + 1, 2, 2); }
+        if (item.id === 'water2') { g.fillStyle = '#4ade80'; g.fillRect(center.x - 5, center.y - 2, 4, 3); }
+        if (item.id === 'road2')  { g.fillStyle = '#475569'; g.fillRect(center.x - 6, center.y - 2, 5, 3); g.fillRect(center.x + 2, center.y + 1, 5, 3); }
+      } else {
+        ART.drawIsoPoly(g, 0, 0, 2, 2, '#2c5343', 'rgba(255,255,255,0.08)', 0.6);
+        if (item.id.startsWith('rock')) { g.fillStyle = '#3b5163'; g.fillRect(center.x - 10, center.y - 14, 20, 14); g.fillStyle = '#4d8262'; g.fillRect(center.x - 9, center.y - 16, 18, 4); }
+        else if (item.id === 'tree1') { g.fillStyle = '#2d1e2b'; g.fillRect(center.x - 2, center.y - 14, 4, 14); g.fillStyle = '#f472b6'; g.beginPath(); g.arc(center.x, center.y - 17, 10, 0, Math.PI * 2); g.fill(); }
+        else if (item.id === 'tree2') { g.fillStyle = '#2d1e2b'; g.fillRect(center.x - 2, center.y - 15, 5, 15); g.fillStyle = '#3d7055'; g.beginPath(); g.arc(center.x, center.y - 17, 10, 0, Math.PI * 2); g.fill(); }
+        else { g.fillStyle = '#4b627d'; g.fillRect(center.x - 5, center.y - 18, 10, 18); g.fillStyle = '#67e8f9'; g.fillRect(center.x - 2, center.y - 12, 4, 4); }
+      }
+      g.restore();
+    }
+  }
+
+  function renderGrid() {
+    const root = document.getElementById('catalog');
+    root.innerHTML = '';
+    canvases.length = 0;
+
+    const groups = [
+      { key: 'unit',     title: 'Units, Workers & Neutral Wildlife' },
+      { key: 'building', title: 'Buildings (2×2 to 6×6 Isometric)' },
+      { key: 'special',  title: 'Map Props & Spell Card Art' },
+      { key: 'terrain',  title: 'Terrain Tiles & Environment Props' }
+    ];
+
+    for (const grp of groups) {
+      if (filter !== 'all' && filter !== grp.key) continue;
+      const list = ITEMS.filter(i => i.cat === grp.key);
+      const h = document.createElement('div');
+      h.className = 'section-title';
+      h.textContent = `${grp.title} — ${list.length}`;
+      root.appendChild(h);
+
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+      for (const item of list) {
+        const ok = IMGS[item.id]?.ok;
+        const card = document.createElement('div');
+        card.className = `item${item.rare ? ' rare' : ''}`;
+        const top = document.createElement('div');
+        top.className = 'top';
+        top.innerHTML = `<span class="fname">assets/${item.id}.png</span>`;
+        const badges = document.createElement('div');
+        badges.className = 'badges';
+        const stBadge = document.createElement('span');
+        stBadge.className = `badge ${ok ? 'png' : 'fb'}`;
+        stBadge.textContent = ok ? 'PNG' : 'Fallback';
+        const tagBadge = document.createElement('span');
+        tagBadge.className = `badge${item.rare ? ' rare' : ''}`;
+        tagBadge.textContent = item.tag;
+        badges.append(stBadge, tagBadge);
+        top.appendChild(badges);
+        card.appendChild(top);
+
+        const cvs = document.createElement('canvas');
+        cvs.className = 'preview';
+        cvs.width = 210; cvs.height = 120;
+        card.appendChild(cvs);
+
+        const info = document.createElement('div');
+        info.innerHTML = `<div class="title">${item.name}</div><div class="desc">${item.desc}</div>`;
+        card.appendChild(info);
+        grid.appendChild(card);
+
+        const entry = { item, cvs, badge: stBadge };
+        canvases.push(entry);
+        drawItem(entry);
+      }
+      root.appendChild(grid);
+    }
+  }
+
+  document.querySelectorAll('[data-filter]').forEach(btn => {
+    btn.onclick = () => {
+      filter = btn.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+      renderGrid();
+    };
+  });
+
+  document.getElementById('btn-anim').onclick = (e) => {
+    anim = !anim;
+    e.target.textContent = `Walk Bob: ${anim ? 'On' : 'Off'}`;
+    e.target.classList.toggle('active', anim);
+  };
+
+  function tick() {
+    if (anim) { phase += 0.16; canvases.forEach(drawItem); }
+    requestAnimationFrame(tick);
+  }
+
+  renderGrid();
+  window.addEventListener('load', () => { updateCount(); refreshBadges(); canvases.forEach(drawItem); });
+  setTimeout(() => canvases.forEach(drawItem), 250);
+  setTimeout(() => canvases.forEach(drawItem), 800);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
