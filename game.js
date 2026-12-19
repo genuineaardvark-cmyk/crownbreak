@@ -1348,7 +1348,7 @@
   cvs.addEventListener('wheel', e => {
     e.preventDefault(); updateCoords(e);
     const ixB = mouse.ix, iyB = mouse.iy;
-    cam.zoom = Math.max(1.85, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    cam.zoom = Math.max(1.00, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     cam.x = ixB - mouse.sx / cam.zoom; cam.y = iyB - mouse.sy / cam.zoom; clampCam();
   }, { passive: false });
 
