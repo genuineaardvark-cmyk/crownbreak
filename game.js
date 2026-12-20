@@ -826,9 +826,12 @@
     else { d = raw * bns.dmg * clsMult(cls, UNITS[t.unitId]?.cls || 'swarm'); if (!ap) d = Math.max(2, d - t.armor); }
     dealRaw(t, d);
     addDmgNum(t, d, isB);
-    if (!isB && t.owner === 3 && attUnit) {
-      if (t.unitId === 'deer') t.fleeTimer = 3.5;
-      else t.aggroId = attUnit.id;
+ if (!isB && t.owner === 3) {
+      if (attOwner === 1 || attOwner === 2) t.lastHitOwner = attOwner;
+      if (attUnit) {
+        if (t.unitId === 'deer') t.fleeTimer = 3.5;
+        else t.aggroId = attUnit.id;
+      }
     }
     if (isB && attUnit && state.bonuses[t.owner]?.thorns > 0 && (UNITS[attUnit.unitId]?.range || 0) <= 40) {
       const refl = d * state.bonuses[t.owner].thorns;
@@ -1178,9 +1181,23 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
           clampGroundUnit(u, def, prevX, prevY); u._px = u.x; u._py = u.y;
           continue;
         }
-        let wTgt = u.aggroId ? state.units.find(e => e.id === u.aggroId) : null;
-        if (wTgt && Math.hypot(wTgt.x - u.homeX, wTgt.y - u.homeY) > 220) { wTgt = null; u.aggroId = null; }
-        if (!wTgt && u.unitId === 'bear') wTgt = state.units.find(e => e.owner !== 3 && Math.hypot(e.x - u.x, e.y - u.y) <= 80);
+       let wTgt = null;
+        if (u.unitId === 'bear') {
+          let bestD = 155;
+          for (const e of state.units) {
+            if (e.owner === 3 || Math.hypot(e.x - u.homeX, e.y - u.homeY) > 260) continue;
+            const d = Math.hypot(e.x - u.x, e.y - u.y);
+            if (d < bestD) { bestD = d; wTgt = e; }
+          }
+          if (!wTgt && u.aggroId) {
+            const ag = state.units.find(e => e.id === u.aggroId);
+            if (ag && Math.hypot(ag.x - u.homeX, ag.y - u.homeY) <= 260) wTgt = ag;
+            else u.aggroId = null;
+          }
+        } else {
+          wTgt = u.aggroId ? state.units.find(e => e.id === u.aggroId) : null;
+          if (wTgt && Math.hypot(wTgt.x - u.homeX, wTgt.y - u.homeY) > 220) { wTgt = null; u.aggroId = null; }
+        }
         if (wTgt) {
           const dx = wTgt.x - u.x, dy = wTgt.y - u.y, dist = Math.hypot(dx, dy);
           if (Math.abs(dx-dy) > 1) u.facing = (dx-dy)>=0?1:-1;
@@ -1397,8 +1414,8 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
 
     for (let i = state.units.length - 1; i >= 0; i--) if (state.units[i].hp <= 0) {
       const u = state.units[i];
-      if (u.owner === 3) {
-        const killer = u.aggroId ? (state.units.find(x => x.id === u.aggroId)?.owner || 1) : 1;
+     if (u.owner === 3) {
+        const killer = u.lastHitOwner || (u.aggroId ? (state.units.find(x => x.id === u.aggroId)?.owner || 1) : 1);
         if (killer === 1 || killer === 2) state.gold[killer] += (u.unitId === 'deer' ? 12 : 25) * (bns[killer]?.bounty || 1);
         if (u.unitId === 'dryad' && (killer === 1 || killer === 2)) {
           for (const f of state.units) if (f.owner === killer && Math.hypot(f.x-u.x, f.y-u.y) <= 130) f.hp = Math.min(f.maxHp, f.hp + 40);
