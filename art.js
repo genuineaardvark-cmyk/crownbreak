@@ -1,4 +1,4 @@
-// art.js — 370x244 Expanded Map, Backline Roads, Neutral Wildlife, Workers, Airship & Quarry Sprites
+// art.js — Dynamic CSV Sprite Loader, 370x244 Map, Airship & Quarry Sprites
 window.ART = (() => {
   const ISO_W = 28, ISO_H = 14;
   let COLS = 370, ROWS = 244, OX = ROWS * (ISO_W / 2), OY = 70;
@@ -29,7 +29,9 @@ window.ART = (() => {
   }
 
   const TERRAIN_SET = new Set(TERRAIN_KEYS);
-  for (const k of KEYS) {
+  function ensureSprite(k) {
+    if (!k) return null;
+    if (IMG[k]) return IMG[k];
     const im = new Image(); im.ok = false;
     im.onload = () => {
       im.ok = im.naturalWidth > 0;
@@ -37,8 +39,16 @@ window.ART = (() => {
     };
     im.src = `assets/${k}.png`;
     IMG[k] = im;
+    return im;
   }
-  const hasImg = k => IMG[k] && IMG[k].ok;
+
+  function registerSprites(list) {
+    if (!Array.isArray(list)) return;
+    for (const k of list) if (k) ensureSprite(String(k).trim());
+  }
+
+  for (const k of KEYS) ensureSprite(k);
+  const hasImg = k => { const im = ensureSprite(k); return !!(im && im.ok); };
 
   function setLocalOwner(id) { LOCAL_OWNER = id; }
 
@@ -47,7 +57,7 @@ window.ART = (() => {
     const side = owner === LOCAL_OWNER ? 1 : 2;
     const ck = `${key}_${side}`;
     if (MASK_CACHE[ck]) return MASK_CACHE[ck];
-    const im = IMG[key];
+    const im = ensureSprite(key);
     if (!im || !im.ok) return null;
     const c = document.createElement('canvas');
     c.width = im.naturalWidth; c.height = im.naturalHeight;
@@ -256,13 +266,14 @@ window.ART = (() => {
     g.fillStyle = '#fef08a'; g.fillRect(Math.round(p.x - 2), Math.round(p.y - 9 + bob), 4, 5);
   }
 
-  function drawBuilding(g, b) {
+  function drawBuilding(g, b, cardDef = null) {
     const tc = teamCols(b.owner);
     drawIsoPoly(g, b.gx, b.gy, b.w, b.h, b.owner === LOCAL_OWNER ? 'rgba(56,189,248,0.14)' : 'rgba(251,113,133,0.14)', tc.main, 1.4);
     const p = gridToIso(b.gx + b.w / 2, b.gy + b.h / 2);
+    const spriteKey = (cardDef && cardDef.sprite) ? cardDef.sprite : b.cardId;
 
-    if (hasImg(b.cardId)) {
-      const im = IMG[b.cardId], sPt = gridToIso(b.gx + b.w, b.gy + b.h);
+    if (hasImg(spriteKey)) {
+      const im = IMG[spriteKey], sPt = gridToIso(b.gx + b.w, b.gy + b.h);
       const imgW = (b.w + b.h) * (ISO_W / 2) * 1.04, imgH = imgW * (im.naturalHeight / im.naturalWidth);
       g.drawImage(im, Math.round(p.x - imgW / 2), Math.round(sPt.y - imgH + 2), Math.round(imgW), Math.round(imgH));
       return;
@@ -295,7 +306,7 @@ window.ART = (() => {
       g.fillStyle = b.cardId === 'sanctum' ? '#f472b6' : '#4ade80';
       g.fillRect(Math.round(p.x - 6), Math.round(p.y - (b.w > 3 ? 30 : 22)), 12, 10);
     } else {
-      const tall = ['watchtower','spire','monolith','clockwork'].includes(b.cardId) ? 38 : (b.w >= 4 ? 26 : 20);
+      const tall = ['watchtower','spire','monolith','clockwork'].includes(b.cardId) || (cardDef && cardDef.range) ? 38 : (b.w >= 4 ? 26 : 20);
       drawIsoBox(g, b.gx + 0.25, b.gy + 0.25, b.w - 0.5, b.h - 0.5, tall, b.cardId === 'monolith' ? '#7c3aed' : '#5b7594', '#2d3e52', '#435a75', '#1a2430');
       drawIsoPoly(g, b.gx + b.w * 0.35, b.gy + b.h * 0.35, b.w * 0.3, b.h * 0.3, tc.main, tc.glow, 1);
       g.fillStyle = tc.glow; g.fillRect(Math.round(p.x - 4), Math.round(p.y - tall - 4), 8, 8);
@@ -305,6 +316,8 @@ window.ART = (() => {
   function drawUnit(g, u, def, ix, iy) {
     const tc = teamCols(u.owner), bob = Math.sin(u.walkPhase) * 1.1;
     const isAir = u.unitId === 'airship';
+    const spriteKey = def.sprite || u.unitId;
+
     if (u.inWater) {
       g.strokeStyle = 'rgba(165,243,252,0.75)'; g.lineWidth = 1.4;
       g.beginPath(); g.ellipse(ix, iy + 2, def.r * 0.75, def.r * 0.38, 0, 0, Math.PI * 2); g.stroke();
@@ -313,14 +326,14 @@ window.ART = (() => {
       g.beginPath(); g.ellipse(ix, iy + 2, def.r * (isAir ? 0.85 : 0.65), def.r * (isAir ? 0.42 : 0.32), 0, 0, Math.PI * 2); g.fill();
     }
 
-    if (hasImg(u.unitId)) {
-      const im = IMG[u.unitId];
+    if (hasImg(spriteKey)) {
+      const im = IMG[spriteKey];
       const mult = isAir ? 0.90 : ((def.sz >= 35) ? 0.68 : 0.58);
       const scale = (def.sz * mult) / im.naturalHeight;
       const w = im.naturalWidth * scale, h = im.naturalHeight * scale;
       const lift = isAir ? 7 : 0;
       const dx = Math.round(-w / 2), dy = Math.round(-h + 3 - lift), dw = Math.round(w), dh = Math.round(h);
-      const mask = (u.owner === 1 || u.owner === 2) ? getGlowMask(u.unitId, u.owner) : null;
+      const mask = (u.owner === 1 || u.owner === 2) ? getGlowMask(spriteKey, u.owner) : null;
 
       g.save();
       g.translate(Math.round(ix), Math.round(iy + bob));
@@ -389,12 +402,12 @@ window.ART = (() => {
       const hover = Math.sin(u.walkPhase * 0.9) * 2.5;
       g.scale(1.85, 1.85);
       g.translate(0, -14 + hover);
-      g.fillStyle = tc.dark; g.fillRect(-16, -10, 5, 8); // tail fin
-      g.fillStyle = '#cbd5e1'; g.beginPath(); g.ellipse(0, -7, 15, 9, 0, 0, Math.PI * 2); g.fill(); // balloon
-      g.fillStyle = tc.main; g.fillRect(-11, -9, 22, 4); // team band
-      g.fillStyle = '#78350f'; g.fillRect(-7, 2, 14, 6); // wooden gondola
-      g.fillStyle = '#f5c451'; g.fillRect(5, 3, 5, 3); // nose cannon
-      g.fillStyle = '#94a3b8'; g.fillRect(-11, 2, 3, 6); // propeller
+      g.fillStyle = tc.dark; g.fillRect(-16, -10, 5, 8);
+      g.fillStyle = '#cbd5e1'; g.beginPath(); g.ellipse(0, -7, 15, 9, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = tc.main; g.fillRect(-11, -9, 22, 4);
+      g.fillStyle = '#78350f'; g.fillRect(-7, 2, 14, 6);
+      g.fillStyle = '#f5c451'; g.fillRect(5, 3, 5, 3);
+      g.fillStyle = '#94a3b8'; g.fillRect(-11, 2, 3, 6);
     } else if (u.unitId === 'blacksmith') {
       g.fillStyle = '#334155'; g.fillRect(-5, -3, 10, 10);
       g.fillStyle = '#92400e'; g.fillRect(-4, -1, 8, 8);
@@ -411,10 +424,10 @@ window.ART = (() => {
     } else if (u.unitId === 'miner') {
       g.fillStyle = '#475569'; g.fillRect(-4, -2, 8, 9);
       g.fillStyle = '#f1c27d'; g.fillRect(-3, -7, 6, 5);
-      g.fillStyle = '#94a3b8'; g.fillRect(-5, -10, 10, 4); // mining helmet
-      g.fillStyle = '#fde047'; g.fillRect(2, -9, 3, 2); // headlamp
+      g.fillStyle = '#94a3b8'; g.fillRect(-5, -10, 10, 4);
+      g.fillStyle = '#fde047'; g.fillRect(2, -9, 3, 2);
       g.strokeStyle = '#92400e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(4, 4); g.lineTo(8, -9); g.stroke();
-      g.fillStyle = '#cbd5e1'; g.fillRect(5, -11, 6, 2); // pickaxe head
+      g.fillStyle = '#cbd5e1'; g.fillRect(5, -11, 6, 2);
     } else if (u.unitId === 'deer') {
       g.fillStyle = '#b45309'; g.fillRect(-7, -3, 13, 7);
       g.fillStyle = '#92400e'; g.fillRect(4, -9, 5, 7);
@@ -431,6 +444,18 @@ window.ART = (() => {
       g.fillStyle = '#f472b6'; g.fillRect(-5, -13, 10, 4);
       g.fillStyle = '#78350f'; g.fillRect(5, -12, 2, 16);
       g.fillStyle = '#67e8f9'; g.fillRect(4, -14, 4, 4);
+    } else {
+      // Generic fallback for any new unit added in units.csv without a PNG yet
+      const s = Math.max(1, (def.sz || 22) / 22);
+      g.scale(s, s);
+      g.fillStyle = '#1e293b'; g.fillRect(-5, -4, 10, 11);
+      g.fillStyle = tc.main; g.fillRect(-4, -3, 8, 7);
+      g.fillStyle = '#cbd5e1'; g.fillRect(-4, -10, 8, 6);
+      g.fillStyle = tc.glow; g.fillRect(1, -8, 3, 2);
+      if (def.flying) {
+        g.fillStyle = tc.dark;
+        g.fillRect(-10, -8, 6, 4); g.fillRect(4, -8, 6, 4);
+      }
     }
     g.restore();
   }
@@ -444,7 +469,7 @@ window.ART = (() => {
     g.fillStyle = c.rare ? '#f5c451' : '#f9a8d4';
     g.fillRect(14, 10, 2, 2); g.fillRect(W - 20, 15, 2, 2);
 
-    const key = c.kind === 'building' ? c.id : (c.kind === 'unit' ? c.unit : c.id);
+    const key = c.sprite || (c.kind === 'building' ? c.id : (c.kind === 'unit' ? c.unit : c.id));
     if (hasImg(key)) {
       const im = IMG[key], s = Math.min((W - 14) / im.naturalWidth, (H - 8) / im.naturalHeight);
       const w = im.naturalWidth * s, h = im.naturalHeight * s;
@@ -453,7 +478,7 @@ window.ART = (() => {
     }
 
     if (c.kind === 'building') {
-      const tc = teamCols(LOCAL_OWNER), h = ['watchtower','spire','monolith','clockwork'].includes(c.id) ? 30 : 22;
+      const tc = teamCols(LOCAL_OWNER), h = ['watchtower','spire','monolith','clockwork'].includes(c.id) || c.range ? 30 : 22;
       if (c.id === 'airship_yard') {
         g.fillStyle = '#5e4028'; g.fillRect(W/2 - 20, H - 30, 40, 16);
         g.fillStyle = '#cbd5e1'; g.beginPath(); g.ellipse(W/2 + 2, 26, 18, 9, 0, 0, Math.PI*2); g.fill();
@@ -468,21 +493,21 @@ window.ART = (() => {
         g.fillStyle = c.rare ? '#f5c451' : tc.glow; g.fillRect(W/2 - 5, H - 10 - h, 10, 8);
       }
     } else if (c.kind === 'unit') {
-      const cnt = Math.min(3, c.count);
+      const cnt = Math.min(3, c.count || 1);
       for (let i = 0; i < cnt; i++) {
         drawUnit(
           g,
           { owner:LOCAL_OWNER, unitId:c.unit, facing:1, walkPhase:0 },
-          { r:9, sz: c.unit === 'airship' ? 42 : (c.titan ? 48 : 34), ap:true },
+          { r:9, sz: c.unit === 'airship' ? 42 : (c.titan ? 48 : 34), ap:true, sprite: c.sprite },
           W/2 + (i - (cnt-1)/2)*28,
           c.unit === 'airship' ? H - 14 : H - 18
         );
       }
     } else {
-      g.fillStyle = c.id === 'pot_of_greed' ? '#22c55e' : (c.id === 'frost_nova' ? '#67e8f9' : (c.id === 'chronomancer' ? '#c4b5fd' : (c.id === 'barrage' ? '#fb7185' : (c.id === 'banner' ? '#f5c451' : '#4ade80'))));
+      g.fillStyle = c.id === 'pot_of_greed' || c.spellEffect === 'draw' ? '#22c55e' : (c.id === 'frost_nova' || c.freeze ? '#67e8f9' : (c.id === 'chronomancer' || c.spellEffect === 'chrono' ? '#c4b5fd' : (c.id === 'barrage' || c.spellEffect === 'damage' ? '#fb7185' : (c.id === 'banner' || c.spellEffect === 'buff' ? '#f5c451' : '#4ade80'))));
       g.fillRect(W / 2 - 12, 18, 24, 24);
     }
   }
 
-  return { ISO_W, ISO_H, setGrid, setLocalOwner, gridToIso, isoToGrid, buildTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
+  return { ISO_W, ISO_H, setGrid, setLocalOwner, registerSprites, gridToIso, isoToGrid, buildTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
 })();

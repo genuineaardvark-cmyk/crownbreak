@@ -1,4 +1,4 @@
-// game.js — Full Latest: Airships, WASD + Alt Selection, 1-Min Shop/Chest Unit Lock, Overhealth, Workers, Wildlife & PvP
+// game.js — CSV-Driven Card & Unit Pool, Airships, WASD + Alt Selection, Overhealth, Workers, Wildlife & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -10,70 +10,18 @@
   };
   const sfxUI = (k) => { if (window.SFX) SFX.playUI(k); };
 
-  const UNITS = {
-    militia:    { cls:'swarm',   hp:64,   dmg:10, armor:0, ap:false, spd:68, range:24, cd:0.75, splash:0,  r:9,  sz:22 },
-    crossbow:   { cls:'ranged',  hp:50,   dmg:13, armor:0, ap:true,  spd:52, range:152,cd:1.05, splash:0,  r:9,  sz:22 },
-    knight:     { cls:'armored', hp:165,  dmg:18, armor:4, ap:false, spd:58, range:26, cd:1.0,  splash:0,  r:11, sz:25 },
-    catapult:   { cls:'siege',   hp:120,  dmg:30, armor:1, ap:false, spd:35, range:190,cd:2.2,  splash:36, r:12, sz:27 },
-    airship:    { cls:'siege',   hp:420,  dmg:34, armor:2, ap:false, spd:58, range:155,cd:1.75, splash:38, r:17, sz:56, flying:true },
-    assassin:   { cls:'swarm',   hp:315,  dmg:25, armor:0, ap:true,  spd:92, range:24, cd:0.55, splash:0,  r:10, sz:23, titan:true },
-    colossus:   { cls:'armored', hp:2520, dmg:48, armor:7, ap:false, spd:38, range:32, cd:1.25, splash:40, r:16, sz:36, titan:true },
-    wyvern:     { cls:'siege',   hp:1540, dmg:38, armor:2, ap:false, spd:74, range:120,cd:1.15, splash:44, r:15, sz:36, titan:true, flying:true },
-    paladin:    { cls:'armored', hp:840,  dmg:24, armor:6, ap:false, spd:62, range:28, cd:0.9,  splash:22, r:12, sz:26, titan:true },
-    ranger:     { cls:'ranged',  hp:265,  dmg:19, armor:1, ap:true,  spd:66, range:195,cd:0.75, splash:0,  r:9,  sz:23, titan:true },
-    eclipse:    { cls:'armored', hp:3220, dmg:62, armor:9, ap:true,  spd:44, range:34, cd:1.15, splash:48, r:17, sz:38, titan:true },
-    blacksmith: { cls:'armored', hp:180,  dmg:7,  armor:3, ap:false, spd:54, range:22, cd:1.0,  splash:0,  r:9,  sz:22, worker:true },
-    farmer:     { cls:'swarm',   hp:38,   dmg:4,  armor:0, ap:false, spd:28, range:20, cd:1.1,  splash:0,  r:8,  sz:20, worker:true },
-    deer:       { cls:'swarm',   hp:70,   dmg:0,  armor:0, ap:false, spd:76, range:0,  cd:1.0,  splash:0,  r:9,  sz:22, wild:true },
-    bear:       { cls:'armored', hp:340,  dmg:22, armor:3, ap:false, spd:54, range:26, cd:1.05, splash:0,  r:12, sz:26, wild:true },
-    dryad:      { cls:'ranged',  hp:190,  dmg:18, armor:0, ap:true,  spd:58, range:130,cd:1.0,  splash:0,  r:10, sz:24, wild:true }
-  };
+  let UNITS = {};
+  let UNIT_NAMES = {};
+  let CARDS = {};
+  let STARTER_DECK = [];
+  let SHOP_WEIGHTS = [];
+  let CHEST_POOL = [];
 
-  const UNIT_NAMES = {
-    militia:'Militia', crossbow:'Crossbowman', knight:'Knight', catapult:'Catapult', airship:'Sky Airship',
-    assassin:'Shadow Assassin', colossus:'Iron Colossus', wyvern:'Crimson Wyvern',
-    paladin:'Sunbound Paladin', ranger:'Astral Ranger', eclipse:'Eclipse Colossus',
-    blacksmith:'Blacksmith', farmer:'Farmer', deer:'Wild Deer', bear:'Wild Bear', dryad:'Forest Dryad'
-  };
-  const CLS_TAG = { swarm:'Swarm (1.35× vs Ranged/Siege)', ranged:'Ranged AP (1.35× vs Armored)', armored:'Armored (1.35× vs Swarm)', siege:'Siege (1.65× vs Buildings)' };
-
-  const CARDS = {
-    farm:          { id:'farm',          name:'Farm',          kind:'building', bType:'econ',     w:4, h:4, cost:55,  hp:220, income:0.9, desc:'4×4: +0.9g/s & spawns 3 Farmers.' },
-    mine:          { id:'mine',          name:'Gold Mine',     kind:'building', bType:'econ',     w:3, h:3, cost:65,  hp:190, income:2.0, desc:'3×3: +2.0g/s on Vein (+1.0g/s off).' },
-    barracks:      { id:'barracks',      name:'Barracks',      kind:'building', bType:'barracks', w:4, h:4, cost:75,  hp:290, unit:'militia', count:2, interval:8.5, desc:'4×4: Spawns 2 Militia.' },
-    watchtower:    { id:'watchtower',    name:'Watchtower',    kind:'building', bType:'support',  w:2, h:2, cost:65,  hp:250, range:170, dmg:16, cd:0.95, desc:'2×2: Fires AP bolts.' },
-    wall:          { id:'wall',          name:'Stone Wall',    kind:'building', bType:'support',  w:4, h:2, cost:40,  hp:520, desc:'4×2: Taunts nearby enemy troops.' },
-    drop_militia:  { id:'drop_militia',  name:'Militia Squad', kind:'unit',     bType:'unit',     cost:45,  unit:'militia',  count:3, desc:'Deploy 3 Militia anywhere.' },
-    drop_crossbow: { id:'drop_crossbow', name:'Crossbowmen',   kind:'unit',     bType:'unit',     cost:55,  unit:'crossbow', count:2, desc:'Deploy 2 AP Crossbows.' },
-
-    estate:       { id:'estate',       name:'Grand Estate',    kind:'building', bType:'econ',     w:6, h:6, cost:130, hp:420, income:2.4, desc:'6×6 Mega Farm: +2.4g/s & 3 Farmers.' },
-    windmill:     { id:'windmill',     name:'Windmill',        kind:'building', bType:'support',  w:4, h:4, cost:90,  hp:260, desc:'4×4: Adj. Econ +45% Gold.' },
-    range:        { id:'range',        name:'Archery Range',   kind:'building', bType:'barracks', w:4, h:4, cost:95,  hp:260, unit:'crossbow', count:2, interval:9.2, desc:'4×4: Spawns 2 AP Crossbows.' },
-    stable:       { id:'stable',       name:'Knight Stable',   kind:'building', bType:'barracks', w:5, h:4, cost:125, hp:360, unit:'knight',   count:1, interval:9.5, desc:'5×4: Spawns Armored Knights.' },
-    siegeworks:   { id:'siegeworks',   name:'Siege Works',     kind:'building', bType:'barracks', w:5, h:4, cost:145, hp:340, unit:'catapult', count:1, interval:12.0,desc:'5×4: Builds Siege Catapults.' },
-    airship_yard: { id:'airship_yard', name:'Airship Yard',    kind:'building', bType:'barracks', w:5, h:4, cost:165, hp:370, unit:'airship',  count:1, interval:13.0,desc:'5×4: Builds flying Siege Airships.' },
-    forge:        { id:'forge',        name:'Rune Forge',      kind:'building', bType:'support',  w:3, h:3, cost:85,  hp:230, desc:'3×3: Adj. +30% Dmg & spawns Blacksmith.' },
-    clockwork:    { id:'clockwork',    name:'Clockwork',       kind:'building', bType:'support',  w:2, h:2, cost:90,  hp:220, desc:'2×2: Adj. Unit Producers +35% speed.' },
-    shrine:       { id:'shrine',       name:'Healing Shrine',  kind:'building', bType:'support',  w:3, h:3, cost:80,  hp:220, desc:'3×3: Pulses heal to units.' },
-    spire:        { id:'spire',        name:'Arcane Spire',    kind:'building', bType:'support',  w:4, h:4, cost:140, hp:380, range:220, dmg:34, cd:1.1, splash:32, desc:'4×4: Long-range splash AP tower.' },
-    drop_knight:  { id:'drop_knight',  name:'Knight Vanguard', kind:'unit',     bType:'unit',     cost:95,  unit:'knight',   count:2, desc:'Deploy 2 Armored Knights.' },
-    drop_airship: { id:'drop_airship', name:'Sky Dreadnought', kind:'unit',     bType:'unit',     cost:160, unit:'airship',  count:1, desc:'Deploy 1 flying Siege Airship anywhere.' },
-    barrage:      { id:'barrage',      name:'Meteor Strike',   kind:'spell',    bType:'spell',    cost:85,  radius:95, dmg:120, desc:'120 AoE damage anywhere.' },
-    banner:       { id:'banner',       name:'War Banner',      kind:'spell',    bType:'spell',    cost:70,  radius:98, dur:9,   desc:'+45% Atk & Speed in area.' },
-    repair:       { id:'repair',       name:'Field Repair',    kind:'spell',    bType:'spell',    cost:65,  radius:98, heal:190,desc:'Heal 190 HP to buildings.' },
-    pot_of_greed: { id:'pot_of_greed', name:'Pot of Greed',    kind:'spell',    bType:'spell',    cost:110, radius:36, desc:'Draw 2 cards immediately!' },
-    assassins:    { id:'assassins',    name:'Shadow Blades',   kind:'unit',     bType:'titan',    cost:155, unit:'assassin', count:3, titan:true, desc:'ELITE: 3 AP Assassins (cycles!).' },
-    wyvern:       { id:'wyvern',       name:'Crimson Wyvern',  kind:'unit',     bType:'titan',    cost:195, unit:'wyvern',   count:1, titan:true, desc:'TITAN: Splash flyer (cycles!).' },
-    colossus:     { id:'colossus',     name:'Iron Colossus',   kind:'unit',     bType:'titan',    cost:215, unit:'colossus', count:1, titan:true, desc:'TITAN: Cleave tank (cycles!).' },
-
-    sun_paladins:  { id:'sun_paladins',  name:'Sunbound Paladins', kind:'unit',     bType:'titan',   rare:true, unit:'paladin', count:3, titan:true, desc:'RARE: 3 Golden cleave Paladins!' },
-    astral_rangers:{ id:'astral_rangers',name:'Astral Rangers',    kind:'unit',     bType:'unit',    rare:true, unit:'ranger',  count:4, titan:true, desc:'RARE: 4 rapid-fire long-range AP Rangers!' },
-    eclipse_titan: { id:'eclipse_titan', name:'Eclipse Colossus',  kind:'unit',     bType:'titan',   rare:true, unit:'eclipse', count:1, titan:true, desc:'MYTHIC: AP cleave juggernaut!' },
-    frost_nova:    { id:'frost_nova',    name:'Glacial Cataclysm', kind:'spell',    bType:'spell',   rare:true, radius:135, dmg:95, freeze:5.5, desc:'RARE: 95 AoE dmg & freezes foes 5.5s!' },
-    chronomancer:  { id:'chronomancer',  name:'Time Weaver',       kind:'spell',    bType:'spell',   rare:true, radius:150, dur:8, desc:'RARE: Resets Producers & +60% haste in area!' },
-    sanctum:       { id:'sanctum',       name:'Blossom Sanctum',   kind:'building', bType:'support', rare:true, w:4, h:4, hp:380, desc:'RARE 4×4: Big AoE heal + buffs adj. +35% Dmg!' },
-    monolith:      { id:'monolith',      name:'Void Monolith',     kind:'building', bType:'support', rare:true, w:4, h:4, hp:420, range:250, dmg:42, cd:0.65, splash:24, desc:'RARE 4×4: Rapid arcane splash obelisk!' },
-    midas:         { id:'midas',         name:'Midas Vault',       kind:'building', bType:'econ',    rare:true, w:3, h:3, hp:300, income:3.8, desc:'RARE 3×3: Generates +3.8g/s anywhere!' }
+  const CLS_TAG = {
+    swarm:'Swarm (1.35× vs Ranged/Siege)',
+    ranged:'Ranged AP (1.35× vs Armored)',
+    armored:'Armored (1.35× vs Swarm)',
+    siege:'Siege (1.65× vs Buildings)'
   };
 
   const TOWER_DEFS = {
@@ -92,16 +40,6 @@
   };
   const TOWER_SLOTS = [[36,84],[36,156],[183,24],[183,216],[150,50],[216,50],[150,120],[216,120],[150,190],[216,190],[330,84],[330,156]];
 
-  const CHEST_POOL = ['sun_paladins','astral_rangers','eclipse_titan','frost_nova','chronomancer','sanctum','monolith','midas'];
-  const STARTER_DECK = [
-    'drop_militia','drop_militia','drop_militia','drop_militia','drop_militia','drop_militia',
-    'drop_crossbow','drop_crossbow','drop_crossbow','drop_crossbow',
-    'farm','farm','farm','mine','mine','barracks','barracks','watchtower','watchtower','wall'
-  ];
-  const SHOP_WEIGHTS = [
-    ['estate',6],['windmill',7],['range',8],['stable',7],['siegeworks',6],['airship_yard',6],['forge',8],['clockwork',7],['shrine',7],
-    ['spire',5],['drop_knight',8],['drop_airship',6],['barrage',7],['banner',6],['repair',6],['pot_of_greed',7],['assassins',4.5],['wyvern',3.5],['colossus',3.5]
-  ];
   const AI_PROFILES = {
     chill:  { startGold:50, baseInc:0.45, econMult:0.75, drawInt:6.4, playInt:2.6, shopInt:7.0, startTower:false, minX:215 },
     normal: { startGold:75, baseInc:0.60, econMult:0.95, drawInt:4.8, playInt:1.8, shopInt:5.0, startTower:false, minX:170 },
@@ -115,18 +53,148 @@
   let mouse = { sx:0, sy:0, ix:0, iy:0, wx:0, wy:0, gx:-1, gy:-1, down:false, dragStart:null, dragging:false };
   let flow = { 1:null, 2:null, timer:0 };
 
+  function parseCSV(text) {
+    const clean = String(text || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [], val = '', inQ = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQ) {
+        if (ch === '"') {
+          if (clean[i + 1] === '"') { val += '"'; i++; }
+          else inQ = false;
+        } else val += ch;
+      } else if (ch === '"') {
+        inQ = true;
+      } else if (ch === ',') {
+        row.push(val); val = '';
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && clean[i + 1] === '\n') i++;
+        row.push(val);
+        if (row.some(cell => cell.trim() !== '')) rows.push(row);
+        row = []; val = '';
+      } else {
+        val += ch;
+      }
+    }
+    if (val !== '' || row.length > 0) {
+      row.push(val);
+      if (row.some(cell => cell.trim() !== '')) rows.push(row);
+    }
+    if (rows.length < 2) return [];
+    const headers = rows[0].map(h => h.trim());
+    return rows.slice(1).map(r => {
+      const obj = {};
+      headers.forEach((h, idx) => { if (h) obj[h] = (r[idx] ?? '').trim(); });
+      return obj;
+    });
+  }
+
+  const numVal = (v, def = 0) => (v === '' || v === undefined || v === null || Number.isNaN(Number(v))) ? def : Number(v);
+  const boolVal = (v) => ['1','true','yes','y'].includes(String(v || '').trim().toLowerCase());
+
+  async function loadGameData() {
+    const [uRes, cRes] = await Promise.all([
+      fetch('data/units.csv', { cache:'no-store' }),
+      fetch('data/cards.csv', { cache:'no-store' })
+    ]);
+    if (!uRes.ok || !cRes.ok) throw new Error('Failed to load data/units.csv or data/cards.csv');
+    const [uText, cText] = await Promise.all([uRes.text(), cRes.text()]);
+
+    const uRows = parseCSV(uText);
+    const cRows = parseCSV(cText);
+
+    UNITS = {}; UNIT_NAMES = {}; CARDS = {};
+    STARTER_DECK = []; SHOP_WEIGHTS = []; CHEST_POOL = [];
+
+    for (const r of uRows) {
+      if (!r.id) continue;
+      UNITS[r.id] = {
+        cls: r.cls || 'swarm',
+        hp: numVal(r.hp, 60),
+        dmg: numVal(r.dmg, 10),
+        armor: numVal(r.armor, 0),
+        ap: boolVal(r.ap),
+        spd: numVal(r.spd, 55),
+        range: numVal(r.range, 24),
+        cd: Math.max(0.1, numVal(r.cd, 1.0)),
+        splash: numVal(r.splash, 0),
+        r: numVal(r.r, 9),
+        sz: numVal(r.sz, 22),
+        flying: boolVal(r.flying),
+        titan: boolVal(r.titan),
+        worker: boolVal(r.worker),
+        wild: boolVal(r.wild),
+        sprite: r.sprite || r.id
+      };
+      UNIT_NAMES[r.id] = r.name || r.id;
+    }
+
+    for (const r of cRows) {
+      if (!r.id) continue;
+      const card = {
+        id: r.id,
+        name: r.name || r.id,
+        kind: r.kind || 'unit',
+        bType: r.bType || r.kind || 'unit',
+        cost: numVal(r.cost, 50),
+        desc: r.desc || ''
+      };
+      if (r.w !== '') card.w = numVal(r.w, 2);
+      if (r.h !== '') card.h = numVal(r.h, 2);
+      if (r.hp !== '') card.hp = numVal(r.hp, 200);
+      if (r.income !== '') card.income = numVal(r.income, 0);
+      if (r.unit) card.unit = r.unit;
+      if (r.count !== '') card.count = Math.max(1, Math.floor(numVal(r.count, 1)));
+      if (r.interval !== '') card.interval = Math.max(0.5, numVal(r.interval, 8.0));
+      if (r.range !== '') card.range = numVal(r.range, 0);
+      if (r.dmg !== '') card.dmg = numVal(r.dmg, 0);
+      if (r.cd !== '') card.cd = Math.max(0.1, numVal(r.cd, 1.0));
+      if (r.splash !== '') card.splash = numVal(r.splash, 0);
+      if (r.radius !== '') card.radius = numVal(r.radius, 80);
+      if (r.dur !== '') card.dur = numVal(r.dur, 8);
+      if (r.heal !== '') card.heal = numVal(r.heal, 0);
+      if (r.freeze !== '') card.freeze = numVal(r.freeze, 0);
+      if (r.drawCount !== '') card.drawCount = Math.max(1, Math.floor(numVal(r.drawCount, 2)));
+      if (r.spellEffect) card.spellEffect = r.spellEffect;
+      if (boolVal(r.titan)) card.titan = true;
+      if (boolVal(r.rare)) card.rare = true;
+      card.sprite = r.sprite || (card.kind === 'unit' && card.unit ? (UNITS[card.unit]?.sprite || card.unit) : card.id);
+
+      CARDS[card.id] = card;
+
+      const sq = Math.max(0, Math.floor(numVal(r.starterQty, 0)));
+      for (let i = 0; i < sq; i++) STARTER_DECK.push(card.id);
+
+      const sw = numVal(r.shopWeight, 0);
+      if (sw > 0) SHOP_WEIGHTS.push([card.id, sw]);
+
+      if (boolVal(r.chest)) CHEST_POOL.push(card.id);
+    }
+
+    if (ART.registerSprites) {
+      ART.registerSprites([
+        ...Object.values(UNITS).map(u => u.sprite),
+        ...Object.values(CARDS).map(c => c.sprite)
+      ]);
+    }
+  }
+
   function shuffle(arr) {
     const a = [...arr];
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
+
   function rollShop() {
     const early = !state || state.time < 60;
-    const pool = early ? SHOP_WEIGHTS.filter(([id]) => CARDS[id].kind !== 'unit') : SHOP_WEIGHTS;
+    let pool = early ? SHOP_WEIGHTS.filter(([id]) => CARDS[id] && CARDS[id].kind !== 'unit') : SHOP_WEIGHTS.filter(([id]) => !!CARDS[id]);
+    if (!pool.length) pool = SHOP_WEIGHTS.filter(([id]) => !!CARDS[id]);
+    if (!pool.length) return Object.keys(CARDS)[0] || null;
     const tot = pool.reduce((s, [,w]) => s + w, 0);
     let r = Math.random() * tot;
     for (const [id, w] of pool) { r -= w; if (r <= 0) return id; }
-    return 'range';
+    return pool[0][0];
   }
 
   function buildMapLayout() {
@@ -173,10 +241,12 @@
   }
 
   function spawnWildlife(kind) {
+    const def = UNITS[kind];
+    if (!def) return;
     for (let i = 0; i < 35; i++) {
       const gx = 20 + Math.floor(Math.random()*(COLS-40)), gy = 20 + Math.floor(Math.random()*(ROWS-40));
       if (state.land[gy]?.[gx] && !state.rocks[gy][gx] && !state.water[gy][gx] && !getBldgAt(gx,gy) && !getTowerAt(gx,gy)) {
-        const wx = (gx+0.5)*TILE, wy = (gy+0.5)*TILE, def = UNITS[kind];
+        const wx = (gx+0.5)*TILE, wy = (gy+0.5)*TILE;
         state.units.push({
           id: state.nextId++, owner: 3, unitId: kind, x: wx, y: wy, homeX: wx, homeY: wy,
           hp: def.hp, maxHp: def.hp, oh: 0, dmg: def.dmg, armor: def.armor,
@@ -189,9 +259,11 @@
   }
 
   function makePlayerState() {
+    const deck = STARTER_DECK.length ? shuffle(STARTER_DECK) : Object.keys(CARDS).slice(0, 12);
     return {
-      drawPile: shuffle(STARTER_DECK), discardPile: [], hand: [], drawTimer: 0,
-      shop: [rollShop(), rollShop(), rollShop(), rollShop()], drawCount: 20, discCount: 0, pendingChest: null
+      drawPile: deck, discardPile: [], hand: [], drawTimer: 0,
+      shop: [rollShop(), rollShop(), rollShop(), rollShop()].filter(Boolean),
+      drawCount: deck.length, discCount: 0, pendingChest: null
     };
   }
 
@@ -250,12 +322,16 @@
 
     if (pvpMode !== 'guest') {
       for (let i = 0; i < 4; i++) { drawCardToHand(1, false); drawCardToHand(2, false); }
-      placeBuilding(1, 'barracks', 75, 120, true); placeBuilding(1, 'farm', 70, 112, true); placeBuilding(1, 'watchtower', 83, 121, true);
-      placeBuilding(2, 'barracks', 295, 120, true); placeBuilding(2, 'farm', 300, 112, true);
-      if (pvpMode === 'host' || prof.startTower) placeBuilding(2, 'watchtower', 289, 121, true);
-      for (let i = 0; i < 8; i++) spawnWildlife('deer');
-      for (let i = 0; i < 5; i++) spawnWildlife('bear');
-      for (let i = 0; i < 4; i++) spawnWildlife('dryad');
+      const pickBldg = (pref, bType) => CARDS[pref] ? pref : Object.keys(CARDS).find(k => CARDS[k].kind === 'building' && CARDS[k].bType === bType);
+      const stB = pickBldg('barracks', 'barracks') || Object.keys(CARDS).find(k => CARDS[k].kind === 'building');
+      const stE = pickBldg('farm', 'econ');
+      const stT = pickBldg('watchtower', 'support');
+      if (stB) { placeBuilding(1, stB, 75, 120, true); placeBuilding(2, stB, 295, 120, true); }
+      if (stE) { placeBuilding(1, stE, 70, 112, true); placeBuilding(2, stE, 300, 112, true); }
+      if (stT) { placeBuilding(1, stT, 83, 121, true); if (pvpMode === 'host' || prof.startTower) placeBuilding(2, stT, 289, 121, true); }
+      if (UNITS.deer)  for (let i = 0; i < 8; i++) spawnWildlife('deer');
+      if (UNITS.bear)  for (let i = 0; i < 5; i++) spawnWildlife('bear');
+      if (UNITS.dryad) for (let i = 0; i < 4; i++) spawnWildlife('dryad');
     }
 
     terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins);
@@ -272,6 +348,7 @@
   }
 
   function giveCardToHand(owner, id) {
+    if (!CARDS[id]) return;
     const ps = state.p[owner];
     if (ps.hand.length >= MAX_HAND) {
       ps.discardPile.push(id);
@@ -290,6 +367,7 @@
       ps.drawPile = shuffle(ps.discardPile); ps.discardPile = [];
     }
     const cid = ps.drawPile.pop();
+    if (!CARDS[cid]) return false;
     if (ps.hand.length >= MAX_HAND) {
       ps.discardPile.push(cid);
       if (owner === myId) sfxUI('draw');
@@ -305,12 +383,13 @@
   }
 
   function flyDrawAnim(cid) {
+    const c = CARDS[cid]; if (!c) return;
     const side = document.getElementById('hud-side').getBoundingClientRect();
     const rowEl = document.getElementById('hand-row').getBoundingClientRect();
     const tx = Math.min(window.innerWidth - 150, rowEl.left + (state.p[myId].hand.length - 1) * 144);
     const el = document.createElement('div');
     el.className = 'fly-card';
-    el.innerHTML = `<div style="color:var(--cyn)">DRAW</div><div>${CARDS[cid].name}</div>`;
+    el.innerHTML = `<div style="color:var(--cyn)">DRAW</div><div>${c.name}</div>`;
     el.style.left = side.left + 'px'; el.style.top = (side.top - 30) + 'px';
     document.body.appendChild(el);
     requestAnimationFrame(() => {
@@ -341,7 +420,8 @@
   }
 
   function canPlace(owner, cardId, gx, gy) {
-    const c = CARDS[cardId], w = c.w || 2, h = c.h || 2, foot = { gx, gy, w, h };
+    const c = CARDS[cardId]; if (!c) return { ok:false };
+    const w = c.w || 2, h = c.h || 2, foot = { gx, gy, w, h };
     const hit = getBldgAt(gx, gy) || getBldgAt(gx + Math.floor(w/2), gy + Math.floor(h/2));
     if (hit && hit.owner === owner && hit.cardId === cardId) return { ok:true, upg:true, target:hit };
     for (let y = gy; y < gy + h; y++) for (let x = gx; x < gx + w; x++) {
@@ -353,21 +433,21 @@
   }
 
   function placeBuilding(owner, cardId, gx, gy, free = false) {
+    const c = CARDS[cardId]; if (!c) return false;
     const chk = canPlace(owner, cardId, gx, gy);
     if (!chk.ok) return false;
-    const c = CARDS[cardId];
     if (chk.upg) {
-      const b = chk.target, add = Math.round(c.hp * 0.45);
+      const b = chk.target, add = Math.round((c.hp || 200) * 0.45);
       b.lvl++; b.maxHp += add; b.hp = Math.min(b.maxHp, b.hp + add + 60);
       addText(b.x, b.y, `LVL ${b.lvl}!`, '#f5c451');
       if (!free) sfxAt('levelup', b.x, b.y);
       return true;
     }
-    const w = c.w || 2, h = c.h || 2, cx = (gx+w/2)*TILE, cy = (gy+h/2)*TILE;
-    const bObj = { id: state.nextId++, owner, cardId, gx, gy, w, h, x: cx, y: cy, lvl: 1, hp: c.hp, maxHp: c.hp, oh: 0, timer: c.interval ? c.interval*0.35 : 0, atkCd: 0 };
+    const w = c.w || 2, h = c.h || 2, cx = (gx+w/2)*TILE, cy = (gy+h/2)*TILE, hp = c.hp || 200;
+    const bObj = { id: state.nextId++, owner, cardId, gx, gy, w, h, x: cx, y: cy, lvl: 1, hp, maxHp: hp, oh: 0, timer: c.interval ? c.interval*0.35 : 0, atkCd: 0 };
     state.buildings.push(bObj);
-    if (cardId === 'forge') spawnUnit(owner, 'blacksmith', cx + (owner===1?28:-28), cy, { dmgMult:1, armor:0 }, bObj);
-    if (cardId === 'farm' || cardId === 'estate') for (let i = 0; i < 3; i++) spawnUnit(owner, 'farmer', cx, cy, { dmgMult:1, armor:0 }, bObj);
+    if (cardId === 'forge' && UNITS.blacksmith) spawnUnit(owner, 'blacksmith', cx + (owner===1?28:-28), cy, { dmgMult:1, armor:0 }, bObj);
+    if ((cardId === 'farm' || cardId === 'estate') && UNITS.farmer) for (let i = 0; i < 3; i++) spawnUnit(owner, 'farmer', cx, cy, { dmgMult:1, armor:0 }, bObj);
     if (!free) { addRing(cx, cy, Math.max(w, h)*0.75, owner === 1 ? '#5eead4' : '#fb7185'); sfxAt('place', cx, cy); }
     flow.timer = 0;
     return true;
@@ -394,7 +474,8 @@
   const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o.id !== b.id && rectsNear(b, o, 2) && (!fn || fn(o)));
 
   function spawnUnit(owner, unitId, x, y, bonus = { dmgMult:1, armor:0 }, homeBldg = null) {
-    const def = UNITS[unitId], bns = state.bonuses[owner] || { hpMult:1, armor:0, overheal:0 };
+    const def = UNITS[unitId]; if (!def) return;
+    const bns = state.bonuses[owner] || { hpMult:1, armor:0, overheal:0 };
     let ux = Math.max(TILE*5, Math.min(WW - TILE*5, x + (Math.random()-0.5)*22));
     let uy = Math.max(TILE*5, Math.min(WH - TILE*5, y + (Math.random()-0.5)*22));
     if (!def.flying && isBlocked(Math.floor(ux/TILE), Math.floor(uy/TILE))) { ux = x; uy = y; }
@@ -434,45 +515,49 @@
   }
 
   function deployCard(owner, cardId, wx, wy, exactGx = null, exactGy = null) {
-    const c = CARDS[cardId];
+    const c = CARDS[cardId]; if (!c) return false;
     if (c.kind === 'building') {
       const gx = exactGx !== null ? exactGx : Math.floor(wx / TILE - ((c.w || 2) - 1) / 2);
       const gy = exactGy !== null ? exactGy : Math.floor(wy / TILE - ((c.h || 2) - 1) / 2);
       return placeBuilding(owner, cardId, gx, gy);
     }
     if (c.kind === 'unit') {
+      if (!UNITS[c.unit]) return false;
       let sx = wx, sy = wy;
-      if (!UNITS[c.unit]?.flying) {
+      if (!UNITS[c.unit].flying) {
         const open = findOpenSpot(wx, wy);
         if (!open) return false;
         sx = open.x; sy = open.y;
       }
-      for (let i = 0; i < c.count; i++) spawnUnit(owner, c.unit, sx, sy);
+      for (let i = 0; i < (c.count || 1); i++) spawnUnit(owner, c.unit, sx, sy);
       addRing(sx, sy, 1.8, c.rare ? '#f5c451' : (c.titan ? '#c4b5fd' : '#67e8f9'));
       sfxAt(c.titan ? 'levelup' : 'spawn', sx, sy);
       return true;
     }
     if (c.kind === 'spell') {
-      if (cardId === 'pot_of_greed') {
-        addRing(wx, wy, 1.4, '#4ade80'); addText(wx, wy, '+2 CARDS!', '#4ade80'); sfxAt('levelup', wx, wy);
-        drawCardToHand(owner, true, true); drawCardToHand(owner, true, true);
+      const eff = c.spellEffect || (cardId === 'pot_of_greed' ? 'draw' : (cardId === 'repair' ? 'repair' : (cardId === 'chronomancer' ? 'chrono' : (cardId === 'banner' ? 'buff' : 'damage'))));
+      const rad = c.radius || 90;
+      if (eff === 'draw') {
+        const cnt = c.drawCount || 2;
+        addRing(wx, wy, 1.4, '#4ade80'); addText(wx, wy, `+${cnt} CARDS!`, '#4ade80'); sfxAt('levelup', wx, wy);
+        for (let i = 0; i < cnt; i++) drawCardToHand(owner, true, true);
         return true;
       }
-      if (cardId === 'barrage' || cardId === 'frost_nova') {
-        addRing(wx, wy, c.radius / TILE, cardId === 'frost_nova' ? '#67e8f9' : '#fb7185');
-        sfxAt(cardId === 'frost_nova' ? 'frost' : 'boom', wx, wy);
-        for (const u of state.units) if (u.owner !== owner && Math.hypot(u.x-wx, u.y-wy) <= c.radius) {
-          applyDmg(u, c.dmg, 'siege', true, false, owner, false);
+      if (eff === 'damage') {
+        addRing(wx, wy, rad / TILE, c.freeze ? '#67e8f9' : '#fb7185');
+        sfxAt(c.freeze ? 'frost' : 'boom', wx, wy);
+        for (const u of state.units) if (u.owner !== owner && Math.hypot(u.x-wx, u.y-wy) <= rad) {
+          applyDmg(u, c.dmg || 80, 'siege', true, false, owner, false);
           if (c.freeze) u.slowTimer = c.freeze;
         }
-        for (const b of state.buildings) if (b.owner !== owner && Math.hypot(b.x-wx, b.y-wy) <= c.radius) applyDmg(b, c.dmg*0.5, 'siege', true, true, owner, false);
-      } else if (cardId === 'banner' || cardId === 'chronomancer') {
-        addRing(wx, wy, c.radius / TILE, cardId === 'chronomancer' ? '#c4b5fd' : '#f5c451'); sfxAt('levelup', wx, wy);
-        for (const u of state.units) if (u.owner === owner && Math.hypot(u.x-wx, u.y-wy) <= c.radius) u.bannerTimer = c.dur;
-        if (cardId === 'chronomancer') for (const b of state.buildings) if (b.owner === owner && CARDS[b.cardId].bType === 'barracks') b.timer = CARDS[b.cardId].interval;
-      } else if (cardId === 'repair') {
-        addRing(wx, wy, c.radius / TILE, '#4ade80'); sfxAt('heal', wx, wy);
-        for (const b of state.buildings) if (b.owner === owner && Math.hypot(b.x-wx, b.y-wy) <= c.radius) b.hp = Math.min(b.maxHp, b.hp + c.heal);
+        for (const b of state.buildings) if (b.owner !== owner && Math.hypot(b.x-wx, b.y-wy) <= rad) applyDmg(b, (c.dmg || 80)*0.5, 'siege', true, true, owner, false);
+      } else if (eff === 'buff' || eff === 'chrono') {
+        addRing(wx, wy, rad / TILE, eff === 'chrono' ? '#c4b5fd' : '#f5c451'); sfxAt('levelup', wx, wy);
+        for (const u of state.units) if (u.owner === owner && Math.hypot(u.x-wx, u.y-wy) <= rad) u.bannerTimer = c.dur || 8;
+        if (eff === 'chrono') for (const b of state.buildings) if (b.owner === owner && CARDS[b.cardId]?.bType === 'barracks') b.timer = CARDS[b.cardId].interval || 8;
+      } else if (eff === 'repair') {
+        addRing(wx, wy, rad / TILE, '#4ade80'); sfxAt('heal', wx, wy);
+        for (const b of state.buildings) if (b.owner === owner && Math.hypot(b.x-wx, b.y-wy) <= rad) b.hp = Math.min(b.maxHp, b.hp + (c.heal || 150));
       }
       return true;
     }
@@ -480,10 +565,12 @@
   }
 
   function openChestModal(choices) {
+    if (!choices || !choices.length) return;
     chestOpen = true; chestAutoTimer = pvpMode ? 12 : 0; sfxUI('chest');
     const row = document.getElementById('chest-row'); row.innerHTML = '';
     for (const id of choices) {
-      const c = CARDS[id], div = document.createElement('div');
+      const c = CARDS[id]; if (!c) continue;
+      const div = document.createElement('div');
       div.className = `card t-${c.bType} t-rare`;
       div.innerHTML = `<div class="ctop"><span class="cname">${c.name}</span></div>`;
       const art = document.createElement('canvas'); art.className = 'art'; art.width = 124; art.height = 76; ART.paintCardArt(art, c);
@@ -521,14 +608,14 @@
     const bns = state.bonuses[attOwner] || { dmg:1, siege:1 };
     let d;
     if (isB) d = raw * bns.dmg * (cls==='siege'||cls==='titan' ? 1.65 : 1.0) * bns.siege;
-    else { d = raw * bns.dmg * clsMult(cls, UNITS[t.unitId].cls); if (!ap) d = Math.max(2, d - t.armor); }
+    else { d = raw * bns.dmg * clsMult(cls, UNITS[t.unitId]?.cls || 'swarm'); if (!ap) d = Math.max(2, d - t.armor); }
     dealRaw(t, d);
     addDmgNum(t, d, isB);
     if (!isB && t.owner === 3 && attUnit) {
       if (t.unitId === 'deer') t.fleeTimer = 3.5;
       else t.aggroId = attUnit.id;
     }
-    if (isB && attUnit && state.bonuses[t.owner]?.thorns > 0 && UNITS[attUnit.unitId].range <= 40) {
+    if (isB && attUnit && state.bonuses[t.owner]?.thorns > 0 && (UNITS[attUnit.unitId]?.range || 0) <= 40) {
       const refl = d * state.bonuses[t.owner].thorns;
       dealRaw(attUnit, refl); addDmgNum(attUnit, refl, false);
     }
@@ -537,7 +624,7 @@
 
   function aiTryPlayCard(cardId, prof) {
     const c = CARDS[cardId], aiB = state.buildings.filter(b => b.owner === 2);
-    if (!aiB.length) return false;
+    if (!c || !aiB.length) return false;
     if (c.kind === 'building') {
       if (cardId === 'mine') {
         const veins = state.veins.filter(v => v.gx >= prof.minX && canPlace(2, cardId, v.gx, v.gy).ok);
@@ -565,14 +652,15 @@
       return deployCard(2, cardId, Math.max(front.x - 140, prof.minX*TILE), laneY + (Math.random()-0.5)*40);
     }
     if (c.kind === 'spell') {
-      if (cardId === 'pot_of_greed') return deployCard(2, cardId, aiB[0].x, aiB[0].y);
-      if (cardId === 'barrage' || cardId === 'frost_nova') {
+      const eff = c.spellEffect || (cardId === 'pot_of_greed' ? 'draw' : (cardId === 'repair' ? 'repair' : (cardId === 'chronomancer' ? 'chrono' : (cardId === 'banner' ? 'buff' : 'damage'))));
+      if (eff === 'draw') return deployCard(2, cardId, aiB[0].x, aiB[0].y);
+      if (eff === 'damage') {
         const pu = state.units.filter(u => u.owner === 1);
         const tgt = pu.length ? pu[Math.floor(Math.random()*pu.length)] : state.buildings.find(b => b.owner === 1);
         return tgt ? deployCard(2, cardId, tgt.x, tgt.y) : false;
       }
-      if (cardId === 'banner' || cardId === 'chronomancer') { const au = state.units.find(u => u.owner === 2 && !UNITS[u.unitId].worker); return au ? deployCard(2, cardId, au.x, au.y) : false; }
-      if (cardId === 'repair') { const h = aiB.find(b => b.hp < b.maxHp*0.85); return h ? deployCard(2, cardId, h.x, h.y) : false; }
+      if (eff === 'buff' || eff === 'chrono') { const au = state.units.find(u => u.owner === 2 && !UNITS[u.unitId]?.worker); return au ? deployCard(2, cardId, au.x, au.y) : false; }
+      if (eff === 'repair') { const h = aiB.find(b => b.hp < b.maxHp*0.85); return h ? deployCard(2, cardId, h.x, h.y) : false; }
     }
     return false;
   }
@@ -589,7 +677,7 @@
     }
     if ((state.aiShopTimer -= dt) <= 0) {
       state.aiShopTimer = prof.shopInt * (0.8 + Math.random()*0.4);
-      const aff = SHOP_WEIGHTS.map(([id]) => id).filter(id => state.gold[2] >= CARDS[id].cost && (state.time >= 60 || CARDS[id].kind !== 'unit'));
+      const aff = SHOP_WEIGHTS.map(([id]) => id).filter(id => CARDS[id] && state.gold[2] >= CARDS[id].cost && (state.time >= 60 || CARDS[id].kind !== 'unit'));
       if (aff.length) { const pick = aff[Math.floor(Math.random()*aff.length)]; state.gold[2] -= CARDS[pick].cost; giveCardToHand(2, pick); }
     }
   }
@@ -678,15 +766,15 @@
       sendHostSnapshot(true);
     } else if (msg.type === 'BUY') {
       const id = p2.shop[msg.idx];
-      if (id && state.gold[2] >= CARDS[id].cost) { state.gold[2] -= CARDS[id].cost; giveCardToHand(2, id); p2.shop[msg.idx] = rollShop(); }
+      if (id && CARDS[id] && state.gold[2] >= CARDS[id].cost) { state.gold[2] -= CARDS[id].cost; giveCardToHand(2, id); p2.shop[msg.idx] = rollShop(); }
       sendHostSnapshot(true);
     } else if (msg.type === 'REROLL') {
-      if (state.gold[2] >= 8) { state.gold[2] -= 8; p2.shop = [rollShop(), rollShop(), rollShop(), rollShop()]; }
+      if (state.gold[2] >= 8) { state.gold[2] -= 8; p2.shop = [rollShop(), rollShop(), rollShop(), rollShop()].filter(Boolean); }
       sendHostSnapshot(true);
     } else if (msg.type === 'ORDER') {
       const set = new Set(msg.ids); let idx = 0, total = set.size || 1;
       for (const u of state.units) if (u.owner === 2 && set.has(u.id)) {
-        if (msg.patrolId) { u.order = { type:'patrol', bldgId:msg.patrolId, angle:(idx++ / total)*Math.PI*2 }; if (!UNITS[u.unitId].worker) u.oh = Math.max(u.oh, 25); }
+        if (msg.patrolId) { u.order = { type:'patrol', bldgId:msg.patrolId, angle:(idx++ / total)*Math.PI*2 }; if (!UNITS[u.unitId]?.worker) u.oh = Math.max(u.oh, 25); }
         else u.order = msg.tgtId ? { type:'attack', id:msg.tgtId } : { type:'move', x:msg.x + (Math.random()-0.5)*16, y:msg.y + (Math.random()-0.5)*16 };
       }
     } else if (msg.type === 'CHEST_PICK') {
@@ -745,37 +833,39 @@
     if ((state.wildTimer -= dt) <= 0) {
       state.wildTimer = 35;
       const wildCount = state.units.filter(u => u.owner === 3).length;
-      if (wildCount < 16) spawnWildlife(['deer','deer','bear','dryad'][Math.floor(Math.random()*4)]);
+      const wildKinds = ['deer','deer','bear','dryad'].filter(k => UNITS[k]);
+      if (wildCount < 16 && wildKinds.length) spawnWildlife(wildKinds[Math.floor(Math.random()*wildKinds.length)]);
     }
 
     const prof = AI_PROFILES[state.diff], inc = { 1:0.6, 2: pvpMode ? 0.6 : prof.baseInc };
     for (const b of state.buildings) {
       if (bns[b.owner].regen > 0 && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + bns[b.owner].regen * dt);
-      const c = CARDS[b.cardId];
+      const c = CARDS[b.cardId]; if (!c) continue;
       if (c.bType === 'econ') {
         const wm = adjBldgs(b, o => o.cardId === 'windmill');
         const m = 1 + (b.lvl - 1)*0.45 + wm.reduce((s, w) => s + 0.45*w.lvl, 0);
-        inc[b.owner] += c.income * (b.cardId === 'mine' && !mineOnVein(b) ? 0.5 : 1.0) * m * (!pvpMode && b.owner === 2 ? prof.econMult : 1);
+        inc[b.owner] += (c.income || 0) * (b.cardId === 'mine' && !mineOnVein(b) ? 0.5 : 1.0) * m * (!pvpMode && b.owner === 2 ? prof.econMult : 1);
       }
-      if (c.bType === 'barracks') {
+      if (c.bType === 'barracks' && c.unit && UNITS[c.unit]) {
         const cl = adjBldgs(b, o => o.cardId === 'clockwork');
+        const iv = c.interval || 9.0;
         b.timer += dt * (1 + (b.lvl - 1)*0.22 + cl.reduce((s, x) => s + 0.35*x.lvl, 0)) * bns[b.owner].spawn;
-        if (b.timer >= c.interval) {
-          b.timer -= c.interval;
+        if (b.timer >= iv) {
+          b.timer -= iv;
           const fg = adjBldgs(b, o => o.cardId === 'forge' || o.cardId === 'sanctum');
           const dmgM = 1 + (b.lvl - 1)*0.22 + fg.reduce((s, f) => s + (f.cardId==='sanctum'?0.35:0.3)*f.lvl, 0);
           const armB = fg.reduce((s, f) => s + (f.cardId==='forge'?2*f.lvl:0), 0);
           const sx = b.x + (b.owner === 1 ? (b.w*TILE/2 + 12) : -(b.w*TILE/2 + 12));
-          for (let i = 0; i < c.count; i++) spawnUnit(b.owner, c.unit, sx, b.y, { dmgMult:dmgM, armor:armB });
+          for (let i = 0; i < (c.count || 1); i++) spawnUnit(b.owner, c.unit, sx, b.y, { dmgMult:dmgM, armor:armB });
           addRing(b.x, b.y, Math.max(b.w, b.h)*0.6, b.owner === 1 ? '#5eead4' : '#fb7185'); sfxAt('spawn', b.x, b.y);
         }
       }
       if (c.range && (b.atkCd -= dt * bns[b.owner].atkSpd) <= 0) {
         const fg = adjBldgs(b, o => o.cardId === 'forge' || o.cardId === 'sanctum');
-        const dmg = (c.dmg + (b.lvl - 1)*8) * (1 + fg.reduce((s, f) => s + 0.3*f.lvl, 0));
+        const dmg = ((c.dmg || 15) + (b.lvl - 1)*8) * (1 + fg.reduce((s, f) => s + 0.3*f.lvl, 0));
         let best = null, bd = c.range * bns[b.owner].range;
         for (const u of state.units) if (u.owner !== b.owner && u.owner !== 3) { const d = Math.hypot(u.x-b.x, u.y-b.y); if (d <= bd) { bd = d; best = u; } }
-        if (best) { b.atkCd = c.cd; sfxAt('bow', b.x, b.y); state.projectiles.push({ owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y, isB:false, spd:390, dmg, cls:'ranged', ap:true, splash:c.splash||0, color:b.owner===1?'#67e8f9':'#fda4af' }); }
+        if (best) { b.atkCd = c.cd || 1.0; sfxAt('bow', b.x, b.y); state.projectiles.push({ owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y, isB:false, spd:390, dmg, cls:'ranged', ap:true, splash:c.splash||0, color:b.owner===1?'#67e8f9':'#fda4af' }); }
       }
       if ((b.cardId === 'shrine' || b.cardId === 'sanctum') && (b.timer += dt) >= 1) {
         b.timer -= 1;
@@ -788,7 +878,8 @@
     state.income = inc; state.gold[1] += inc[1]*dt; state.gold[2] += inc[2]*dt;
 
     for (const u of state.units) {
-      const def = UNITS[u.unitId], myBns = bns[u.owner] || { move:1, atkSpd:1, range:1, regen:0 };
+      const def = UNITS[u.unitId]; if (!def) continue;
+      const myBns = bns[u.owner] || { move:1, atkSpd:1, range:1, regen:0 };
       if (myBns.regen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + myBns.regen * dt);
       if (u.bannerTimer > 0) u.bannerTimer -= dt;
       if (u.slowTimer > 0) u.slowTimer -= dt;
@@ -803,11 +894,16 @@
           const ch = state.chests[ci];
           if (Math.hypot(u.x - ch.x, u.y - ch.y) <= 28) {
             state.chests.splice(ci, 1); addRing(ch.x, ch.y, 2.2, '#f5c451');
-            const cPool = state.time < 60 ? CHEST_POOL.filter(id => CARDS[id].kind !== 'unit') : CHEST_POOL;
-            const choices = shuffle(cPool).slice(0, 3);
-            if (u.owner === 1) openChestModal(choices);
-            else if (pvpMode === 'host') { state.p[2].pendingChest = choices; netEvents.push({ t:'chest', choices }); }
-            else giveCardToHand(2, choices[0]);
+            let cPool = state.time < 60 ? CHEST_POOL.filter(id => CARDS[id] && CARDS[id].kind !== 'unit') : CHEST_POOL.filter(id => !!CARDS[id]);
+            if (!cPool.length) cPool = CHEST_POOL.filter(id => !!CARDS[id]);
+            if (!cPool.length) {
+              state.gold[u.owner] += 45; addText(ch.x, ch.y, '+45g!', '#f5c451');
+            } else {
+              const choices = shuffle(cPool).slice(0, Math.min(3, cPool.length));
+              if (u.owner === 1) openChestModal(choices);
+              else if (pvpMode === 'host') { state.p[2].pendingChest = choices; netEvents.push({ t:'chest', choices }); }
+              else giveCardToHand(2, choices[0]);
+            }
           }
         }
       }
@@ -833,7 +929,7 @@
         if (wTgt) {
           const dx = wTgt.x - u.x, dy = wTgt.y - u.y, dist = Math.hypot(dx, dy);
           if (Math.abs(dx-dy) > 1) u.facing = (dx-dy)>=0?1:-1;
-          if (dist <= def.range + UNITS[wTgt.unitId].r) {
+          if (dist <= def.range + (UNITS[wTgt.unitId]?.r || 9)) {
             if (u.atkCd <= 0) {
               u.atkCd = def.cd;
               if (def.range > 40) { sfxAt('bow', u.x, u.y); state.projectiles.push({ owner:3, x:u.x, y:u.y, target:wTgt, tx:wTgt.x, ty:wTgt.y, isB:false, spd:320, dmg:u.dmg, cls:def.cls, ap:def.ap, splash:0, color:'#4ade80' }); }
@@ -919,7 +1015,7 @@
       if (tgt) {
         const dx = tgt.x - u.x, dy = tgt.y - u.y, dist = Math.hypot(dx, dy);
         if (Math.abs(dx-dy) > 1) u.facing = (dx-dy)>=0?1:-1;
-        const pad = isB ? (Math.max(tgt.w, tgt.h)*TILE*0.45) : UNITS[tgt.unitId].r;
+        const pad = isB ? (Math.max(tgt.w, tgt.h)*TILE*0.45) : (UNITS[tgt.unitId]?.r || 9);
         const effRng = def.range * (def.range > 40 ? myBns.range : 1);
         if (dist <= effRng + pad) {
           if (u.atkCd <= 0) {
@@ -993,9 +1089,9 @@
     }
 
     for (let i = 0; i < state.units.length; i++) {
-      const a = state.units[i];
+      const a = state.units[i], rA = UNITS[a.unitId]?.r || 9;
       for (let j = i+1; j < state.units.length; j++) {
-        const b = state.units[j], dx = b.x-a.x, dy = b.y-a.y, d2 = dx*dx+dy*dy, m = UNITS[a.unitId].r + UNITS[b.unitId].r + 1;
+        const b = state.units[j], dx = b.x-a.x, dy = b.y-a.y, d2 = dx*dx+dy*dy, m = rA + (UNITS[b.unitId]?.r || 9) + 1;
         if (d2 > 0 && d2 < m*m) { const d = Math.sqrt(d2), p = (m-d)*0.35, nx = dx/d, ny = dy/d; a.x -= nx*p; a.y -= ny*p; b.x += nx*p; b.y += ny*p; }
       }
       a.x = Math.max(TILE*5, Math.min(WW - TILE*5, a.x)); a.y = Math.max(TILE*5, Math.min(WH - TILE*5, a.y));
@@ -1026,7 +1122,7 @@
         }
       } else {
         const k = u.owner === 1 ? 2 : 1;
-        state.gold[k] += (UNITS[u.unitId].titan ? 3.5 : 0.4) * (bns[k]?.bounty || 1);
+        state.gold[k] += (UNITS[u.unitId]?.titan ? 3.5 : 0.4) * (bns[k]?.bounty || 1);
       }
       state.selectedUnits.delete(u.id); state.units.splice(i, 1);
     }
@@ -1113,7 +1209,7 @@
     ctx.translate(-cam.x, -cam.y);
     ctx.drawImage(terrainCvs, 0, 0);
 
-    if (dragCard && mouse.gx >= 0 && mouse.gx < COLS && mouse.gy >= 0 && mouse.gy < ROWS) {
+    if (dragCard && CARDS[dragCard.id] && mouse.gx >= 0 && mouse.gx < COLS && mouse.gy >= 0 && mouse.gy < ROWS) {
       const c = CARDS[dragCard.id];
       if (c.kind === 'building') {
         for (const b of state.buildings) if (b.owner !== myId) ART.drawIsoPoly(ctx, b.gx - 4, b.gy - 4, b.w + 8, b.h + 8, 'rgba(251,113,133,0.10)', null);
@@ -1141,15 +1237,15 @@
       if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj);
       else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE);
       else if (it.kind === 'b') {
-        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b);
+        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c);
         const top = ART.gridToIso(b.gx + b.w/2, b.gy + b.h/2), zOff = b.w >= 5 ? 46 : (b.w >= 4 ? 36 : 28), bw = 34;
         if (b.lvl > 1) { ctx.fillStyle = '#0b1216'; ctx.fillRect(top.x+12, top.y-zOff-8, 18, 11); ctx.fillStyle = '#f5c451'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('L'+b.lvl, top.x+21, top.y-zOff+1); }
         ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-6, bw, 3);
         ctx.fillStyle = b.owner === myId ? '#4ade80' : '#fb7185'; ctx.fillRect(top.x-bw/2, top.y-zOff-6, bw*Math.max(0, b.hp/b.maxHp), 3);
         if (b.oh > 0) { ctx.fillStyle = '#67e8f9'; ctx.fillRect(top.x-bw/2, top.y-zOff-9, bw*Math.min(1, b.oh/50), 2); }
-        if (c.bType === 'barracks') { ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-2, bw, 2.5); ctx.fillStyle = '#f5c451'; ctx.fillRect(top.x-bw/2, top.y-zOff-2, bw*Math.min(1, b.timer/c.interval), 2.5); }
+        if (c && c.bType === 'barracks') { ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-2, bw, 2.5); ctx.fillStyle = '#f5c451'; ctx.fillRect(top.x-bw/2, top.y-zOff-2, bw*Math.min(1, b.timer/(c.interval||9)), 2.5); }
       } else {
-        const u = it.obj, def = UNITS[u.unitId], p = ART.gridToIso(u.x/TILE, u.y/TILE);
+        const u = it.obj, def = UNITS[u.unitId] || { r:9, sz:22 }, p = ART.gridToIso(u.x/TILE, u.y/TILE);
         if (state.selectedUnits.has(u.id)) {
           ctx.strokeStyle = u.order?.type === 'patrol' ? '#38bdf8' : '#4ade80'; ctx.lineWidth = 1.8;
           ctx.beginPath(); ctx.ellipse(p.x, p.y+2, def.r+3, (def.r+3)*0.5, 0, 0, Math.PI*2); ctx.stroke();
@@ -1231,7 +1327,8 @@
     document.getElementById('shop-gold').textContent = `(${Math.floor(state.gold[myId])}g)`;
 
     ps.hand.forEach((id, idx) => {
-      const c = CARDS[id], div = document.createElement('div');
+      const c = CARDS[id]; if (!c) return;
+      const div = document.createElement('div');
       div.className = `card t-${c.bType}${c.rare ? ' t-rare' : ''}`;
       div.innerHTML = `<div class="ctop"><span class="cname">${c.name}</span></div>`;
       const art = document.createElement('canvas'); art.className = 'art'; art.width = 124; art.height = 76; ART.paintCardArt(art, c);
@@ -1253,7 +1350,8 @@
     });
 
     ps.shop.forEach((id, idx) => {
-      const c = CARDS[id], ok = state.gold[myId] >= c.cost, div = document.createElement('div');
+      const c = CARDS[id]; if (!c) return;
+      const ok = state.gold[myId] >= c.cost, div = document.createElement('div');
       div.className = `card t-${c.bType}${ok ? '' : ' dim'}`;
       div.innerHTML = `<div class="ctop"><span class="cname">${c.name}</span><span class="ccost">${c.cost}g</span></div>`;
       const art = document.createElement('canvas'); art.className = 'art'; art.width = 124; art.height = 76; ART.paintCardArt(art, c);
@@ -1293,11 +1391,12 @@
 
   function showTooltip(e) {
     const tip = document.getElementById('tip');
-    if (e.target !== cvs || dragCard || mouse.dragging || rightDrag?.moved || shopOpen || chestOpen) { tip.style.display = 'none'; return; }
+    if (!state || e.target !== cvs || dragCard || mouse.dragging || rightDrag?.moved || shopOpen || chestOpen) { tip.style.display = 'none'; return; }
 
     let hovU = null, bestUD = 18;
     for (const u of state.units) {
-      const def = UNITS[u.unitId], pt = ART.gridToIso(u.x / TILE, u.y / TILE);
+      const def = UNITS[u.unitId]; if (!def) continue;
+      const pt = ART.gridToIso(u.x / TILE, u.y / TILE);
       const cy = pt.y - (def.flying ? def.sz * 0.42 : def.sz * 0.25);
       const d = Math.hypot(pt.x - mouse.ix, cy - mouse.iy);
       if (d <= Math.max(14, def.r + 6) && d < bestUD) { bestUD = d; hovU = u; }
@@ -1334,7 +1433,7 @@
 
     const b = getBldgAt(mouse.gx, mouse.gy);
     if (b) {
-      const c = CARDS[b.cardId], own = b.owner === myId ? '<span style="color:var(--blue)">Yours</span>' : '<span style="color:var(--red)">Enemy</span>';
+      const c = CARDS[b.cardId] || { name:b.cardId, desc:'' }, own = b.owner === myId ? '<span style="color:var(--blue)">Yours</span>' : '<span style="color:var(--red)">Enemy</span>';
       const ohStr = b.oh > 0 ? ` <span style="color:var(--cyn)">(+${Math.ceil(b.oh)} OH)</span>` : '';
       let extra = '';
       if (b.cardId === 'mine') extra = mineOnVein(b) ? '<br><span style="color:var(--gold)">On Vein (100% yield)</span>' : '<br><span style="color:var(--mut)">Off Vein (50% yield)</span>';
@@ -1346,13 +1445,15 @@
   }
 
   cvs.addEventListener('wheel', e => {
+    if (!state) return;
     e.preventDefault(); updateCoords(e);
     const ixB = mouse.ix, iyB = mouse.iy;
-    cam.zoom = Math.max(1.00, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    cam.zoom = Math.max(1.85, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     cam.x = ixB - mouse.sx / cam.zoom; cam.y = iyB - mouse.sy / cam.zoom; clampCam();
   }, { passive: false });
 
   window.addEventListener('mousemove', e => {
+    if (!state) return;
     updateCoords(e);
     if (dragCard) moveGhost(e.clientX, e.clientY);
     if (rightDrag) {
@@ -1366,7 +1467,7 @@
   });
 
   cvs.addEventListener('mousedown', e => {
-    if (shopOpen || (!pvpMode && chestOpen)) return;
+    if (!state || shopOpen || (!pvpMode && chestOpen)) return;
     updateCoords(e); const m = mmRect();
     if (e.button === 0 && mouse.sx>=m.x && mouse.sx<=m.x+m.w && mouse.sy>=m.y && mouse.sy<=m.y+m.h) { miniDrag = true; panToMinimap(mouse.sx, mouse.sy); return; }
     if (e.button === 2) { rightDrag = { mx:e.clientX, my:e.clientY, cx:cam.x, cy:cam.y, moved:false }; return; }
@@ -1374,6 +1475,7 @@
   });
 
   window.addEventListener('mouseup', e => {
+    if (!state) return;
     if (e.button === 2 && rightDrag) { if (!rightDrag.moved) state.selectedUnits.clear(); rightDrag = null; return; }
     miniDrag = false;
     if (dragCard && e.button === 0) {
@@ -1383,14 +1485,14 @@
       if (onMap) {
         updateCoords(e);
         const c = CARDS[dragCard.id];
-        if (pvpMode === 'guest') {
+        if (c && pvpMode === 'guest') {
           const gx = Math.floor(mouse.wx/TILE - ((c.w||2)-1)/2), gy = Math.floor(mouse.wy/TILE - ((c.h||2)-1)/2);
           const ok = c.kind === 'building' ? canPlace(2, dragCard.id, gx, gy).ok : (c.kind !== 'unit' || !!UNITS[c.unit]?.flying || !!findOpenSpot(mouse.wx, mouse.wy));
           if (ok) {
             NET.send({ type:'DEPLOY', idx:dragCard.idx, id:dragCard.id, gx, gy, wx:Math.round(mouse.wx), wy:Math.round(mouse.wy) });
             state.p[2].hand.splice(dragCard.idx, 1);
           }
-        } else {
+        } else if (c) {
           const playedCard = state.p[1].hand.splice(dragCard.idx, 1)[0];
           if (deployCard(1, dragCard.id, mouse.wx, mouse.wy)) state.p[1].discardPile.push(playedCard);
           else state.p[1].hand.splice(dragCard.idx, 0, playedCard);
@@ -1400,7 +1502,7 @@
     }
     if (e.button === 0 && mouse.down) {
       const hitUnit = (u) => {
-        const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId];
+        const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId] || { r:9, sz:22 };
         const lift = def.flying ? def.sz * 0.42 : 4;
         return Math.min(Math.hypot(pt.x-mouse.ix, pt.y-mouse.iy), Math.hypot(pt.x-mouse.ix, (pt.y-lift)-mouse.iy)) <= def.r + 12;
       };
@@ -1409,7 +1511,7 @@
         const y1 = Math.min(mouse.dragStart.iy, mouse.iy), y2 = Math.max(mouse.dragStart.iy, mouse.iy);
         state.selectedUnits.clear();
         for (const u of state.units) if (u.owner === myId) {
-          const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId];
+          const pt = ART.gridToIso(u.x/TILE, u.y/TILE), def = UNITS[u.unitId] || { sz:22 };
           const cy = pt.y - (def.flying ? def.sz * 0.42 : 0);
           if (pt.x>=x1 && pt.x<=x2 && ((pt.y>=y1 && pt.y<=y2) || (cy>=y1 && cy<=y2))) state.selectedUnits.add(u.id);
         }
@@ -1424,7 +1526,7 @@
           } else {
             let idx = 0, total = state.selectedUnits.size || 1;
             for (const u of state.units) if (state.selectedUnits.has(u.id)) {
-              if (patrol) { u.order = { type:'patrol', bldgId:patrol.id, angle:(idx++ / total)*Math.PI*2 }; if (!UNITS[u.unitId].worker) u.oh = Math.max(u.oh, 25); }
+              if (patrol) { u.order = { type:'patrol', bldgId:patrol.id, angle:(idx++ / total)*Math.PI*2 }; if (!UNITS[u.unitId]?.worker) u.oh = Math.max(u.oh, 25); }
               else u.order = tgt ? { type:'attack', id:tgt.id } : { type:'move', x:mouse.wx+(Math.random()-0.5)*16, y:mouse.wy+(Math.random()-0.5)*16 };
             }
           }
@@ -1475,8 +1577,15 @@
   document.getElementById('pvp-join-in').onkeydown = (e) => { if (e.key === 'Enter') NET.join(e.target.value); };
   document.getElementById('b-pvp-leave').onclick = () => { NET.close(); togglePvp(false); initGame(null); };
 
-  const toggleShop = (force) => { shopOpen = force !== undefined ? force : !shopOpen; document.getElementById('shop-modal').style.display = shopOpen ? 'flex' : 'none'; if (shopOpen) renderHUD(); };
+  const toggleShop = (force) => { shopOpen = force !== undefined ? force : !shopOpen; document.getElementById('shop-modal').style.display = shopOpen ? 'flex' : 'none'; if (shopOpen && state) renderHUD(); };
   const toggleMute = () => { if (!window.SFX) return; const m = SFX.toggleMute(), b = document.getElementById('b-sfx'); if (b) { b.textContent = m ? '🔇 Muted' : '🔊 SFX'; b.classList.toggle('active', !m); } };
+
+  function rerollShop() {
+    if (!state || state.gold[myId] < 8) return;
+    sfxUI('reroll');
+    if (pvpMode === 'guest') NET.send({ type:'REROLL' });
+    else { state.gold[myId] -= 8; state.p[myId].shop = [rollShop(), rollShop(), rollShop(), rollShop()].filter(Boolean); renderHUD(); }
+  }
 
   document.getElementById('b-shop').onclick = () => toggleShop();
   document.getElementById('b-shop-close').onclick = () => toggleShop(false);
@@ -1495,11 +1604,12 @@
       e.preventDefault();
       if (!e.repeat && state) {
         state.selectedUnits.clear();
-        for (const u of state.units) if (u.owner === myId && !UNITS[u.unitId].worker) state.selectedUnits.add(u.id);
+        for (const u of state.units) if (u.owner === myId && !UNITS[u.unitId]?.worker) state.selectedUnits.add(u.id);
         sfxUI('order');
       }
     }
-    if (e.code === 'KeyP' && !e.repeat) {
+    if (e.code === 'KeyR' && !e.repeat && shopOpen) rerollShop();
+    if (e.code === 'KeyP' && !e.repeat && state) {
       state.peaceful[myId] = !state.peaceful[myId];
       if (pvpMode === 'guest') NET.send({ type:'PEACE', val: state.peaceful[myId] });
       sfxUI('order');
@@ -1507,7 +1617,7 @@
     if (e.code === 'Space' && !pvpMode) { e.preventDefault(); paused = !paused; document.getElementById('b-pause').classList.toggle('active', paused); }
     if ((e.code === 'Tab' && !e.altKey) || e.code === 'KeyB') { e.preventDefault(); if (!chestOpen) toggleShop(); }
     if (e.code === 'KeyM') toggleMute();
-    if (e.code === 'Escape') { if (shopOpen) toggleShop(false); else state.selectedUnits.clear(); }
+    if (e.code === 'Escape') { if (shopOpen) toggleShop(false); else if (state) state.selectedUnits.clear(); }
   });
   window.addEventListener('keyup', e => {
     keys[e.code] = false;
@@ -1515,12 +1625,7 @@
   });
   window.addEventListener('blur', () => { keys = {}; });
 
-  document.getElementById('b-reroll').onclick = () => {
-    if (state.gold[myId] < 8) return;
-    sfxUI('reroll');
-    if (pvpMode === 'guest') NET.send({ type:'REROLL' });
-    else { state.gold[myId] -= 8; state.p[myId].shop = [rollShop(), rollShop(), rollShop(), rollShop()]; renderHUD(); }
-  };
+  document.getElementById('b-reroll').onclick = rerollShop;
   document.getElementById('b-pause').onclick = () => { if (!pvpMode) { paused = !paused; document.getElementById('b-pause').classList.toggle('active', paused); } };
   document.getElementById('b-1x').onclick = () => { if (!pvpMode) { speedMult = 1; document.getElementById('b-1x').classList.add('active'); document.getElementById('b-2x').classList.remove('active'); } };
   document.getElementById('b-2x').onclick = () => { if (!pvpMode) { speedMult = 2; document.getElementById('b-2x').classList.add('active'); document.getElementById('b-1x').classList.remove('active'); } };
@@ -1542,6 +1647,7 @@
   }
   function loop(now) {
     requestAnimationFrame(loop);
+    if (!state) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     tickFrame(dt); draw();
     if ((uiT += dt) > 0.12) {
@@ -1555,17 +1661,28 @@
       document.getElementById('shop-gold').textContent = `(${Math.floor(state.gold[myId])}g)`;
       document.getElementById('draw-bar').style.width = ps.hand.length >= SOFT_HAND ? '100%' : `${Math.min(100, (ps.drawTimer / DRAW_INT) * 100)}%`;
       const sc = document.getElementById('shop-row').children;
-      ps.shop.forEach((id, i) => { if (sc[i]) sc[i].classList.toggle('dim', state.gold[myId] < CARDS[id].cost); });
+      ps.shop.forEach((id, i) => { if (sc[i] && CARDS[id]) sc[i].classList.toggle('dim', state.gold[myId] < CARDS[id].cost); });
     }
   }
 
   setInterval(() => {
-    if (document.hidden && pvpMode === 'host' && !state.over) {
+    if (document.hidden && pvpMode === 'host' && state && !state.over) {
       const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
       last = now; tickFrame(dt);
     }
   }, 50);
 
-  initGame(null);
-  requestAnimationFrame(loop);
+  loadGameData()
+    .then(() => {
+      initGame(null);
+      last = performance.now();
+      requestAnimationFrame(loop);
+    })
+    .catch((err) => {
+      console.error(err);
+      document.getElementById('otitle').textContent = 'DATA LOAD ERROR';
+      document.getElementById('otitle').style.color = '#fb7185';
+      document.getElementById('omsg').textContent = 'Could not load data/units.csv or data/cards.csv. Make sure you are running via node server.js.';
+      document.getElementById('overlay').style.display = 'flex';
+    });
 })();
