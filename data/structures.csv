@@ -1,0 +1,19 @@
+id,name,bType,w,h,hp,income,unit,count,interval,range,dmg,cd,splash,healPerSec,healLvlBonus,healRadius,adjGold,adjDmg,adjArmor,adjSpawn,tauntRadius,veinHalf,workerUnit,workerCount,sprite
+farm,Farm,econ,4,4,220,0.9,,,,,,,,,,,,,,,,,farmer,3,farm
+mine,Gold Mine,econ,3,3,190,2.0,,,,,,,,,,,,,,,,1,,,mine
+barracks,Barracks,barracks,4,4,290,,militia,2,8.5,,,,,,,,,,,,,,,,barracks
+watchtower,Watchtower,support,2,2,250,,,,,170,16,0.95,,,,,,,,,,,,,watchtower
+wall,Stone Wall,support,4,2,520,,,,,,,,,,,,,,,,135,,,,wall
+estate,Grand Estate,econ,6,6,420,2.4,,,,,,,,,,,,,,,,,farmer,3,estate
+windmill,Windmill,support,4,4,260,,,,,,,,,,,,0.45,,,,,,,,windmill
+range,Archery Range,barracks,4,4,260,,crossbow,2,9.2,,,,,,,,,,,,,,,,range
+stable,Knight Stable,barracks,5,4,360,,knight,1,9.5,,,,,,,,,,,,,,,,stable
+siegeworks,Siege Works,barracks,5,4,340,,catapult,1,12.0,,,,,,,,,,,,,,,,siegeworks
+airship_yard,Airship Yard,barracks,5,4,370,,airship,1,13.0,,,,,,,,,,,,,,,,airship_yard
+forge,Rune Forge,support,3,3,230,,,,,,,,,,,,,0.30,2,,,,blacksmith,1,forge
+clockwork,Clockwork,support,2,2,220,,,,,,,,,,,,,,,0.35,,,,,clockwork
+shrine,Healing Shrine,support,3,3,220,,,,,,,,,11,6,120,,,,,,,,,shrine
+spire,Arcane Spire,support,4,4,380,,,,,220,34,1.1,32,,,,,,,,,,,,spire
+sanctum,Blossom Sanctum,support,4,4,380,,,,,,,,,20,6,155,,0.35,,,,,,,sanctum
+monolith,Void Monolith,support,4,4,420,,,,,250,42,0.65,24,,,,,,,,,,,,monolith
+midas,Midas Vault,econ,3,3,300,3.8,,,,,,,,,,,,,,,,,,,midas
