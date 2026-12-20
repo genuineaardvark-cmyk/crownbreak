@@ -1,4 +1,4 @@
-// art.js — 2x Chunked Terrain, Multi-Step Mipmapping, Live Props & Dynamic CSV Sprites
+// art.js — Smooth Environment/Buildings + Pixel-Art Units Only + 2x Chunked Terrain
 window.ART = (() => {
   const ISO_W = 28, ISO_H = 14;
   let COLS = 370, ROWS = 244, OX = ROWS * (ISO_W / 2), OY = 70;
@@ -141,9 +141,8 @@ window.ART = (() => {
     const targetPx = dw * ctxScale;
     const src = getMipSrc(key, im, targetPx);
     const prevS = g.imageSmoothingEnabled, prevQ = g.imageSmoothingQuality;
-    const down = (src.width || src.naturalWidth) > targetPx * 1.15;
-    g.imageSmoothingEnabled = down;
-    if (down) g.imageSmoothingQuality = 'high';
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
     g.drawImage(src, dx, dy, dw, dh);
     g.imageSmoothingEnabled = prevS;
     g.imageSmoothingQuality = prevQ;
@@ -460,6 +459,8 @@ window.ART = (() => {
     const tc = teamCols(u.owner), bob = Math.sin(u.walkPhase) * 1.1;
     const isAir = u.unitId === 'airship';
     const spriteKey = def.sprite || u.unitId;
+    const prevS = g.imageSmoothingEnabled;
+    g.imageSmoothingEnabled = false; // Keep pixel-art crispness on units only
 
     if (u.inWater) {
       g.strokeStyle = 'rgba(165,243,252,0.75)'; g.lineWidth = 1.4;
@@ -490,6 +491,7 @@ window.ART = (() => {
       }
       g.drawImage(im, dx, dy, dw, dh);
       g.restore();
+      g.imageSmoothingEnabled = prevS;
       return;
     }
 
@@ -600,11 +602,13 @@ window.ART = (() => {
       }
     }
     g.restore();
+    g.imageSmoothingEnabled = prevS;
   }
 
   function paintCardArt(cEl, c) {
     const g = cEl.getContext('2d'), W = cEl.width, H = cEl.height;
-    g.imageSmoothingEnabled = false;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
     const sky = { econ:'#1c3329', barracks:'#162c3d', support:'#173330', unit:'#142b3b', titan:'#29183d', spell:'#3b1822' }[c.bType] || '#1a2836';
     g.fillStyle = sky; g.fillRect(0, 0, W, H);
     g.fillStyle = '#2d5242'; g.fillRect(0, H - 16, W, 16);
@@ -615,7 +619,12 @@ window.ART = (() => {
     if (hasImg(key)) {
       const im = IMG[key], s = Math.min((W - 14) / im.naturalWidth, (H - 8) / im.naturalHeight);
       const w = im.naturalWidth * s, h = im.naturalHeight * s;
-      drawImgResampled(g, im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h), key, 1);
+      if (c.kind === 'unit') {
+        g.imageSmoothingEnabled = false;
+        g.drawImage(im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h));
+      } else {
+        drawImgResampled(g, im, (W - w) / 2, H - h - 4, w, h, key, 1);
+      }
       return;
     }
 
