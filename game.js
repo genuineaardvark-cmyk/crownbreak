@@ -1,4 +1,4 @@
-// game.js — Smooth HiDPI Rendering, Min Zoom 1, 2x Chunked Terrain, CSV Pool, Airships, WASD + Alt & PvP
+// game.js — Structures + Units + Cards CSV, Smooth HiDPI, Min Zoom 1, 2x Terrain, Airships, WASD + Alt & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -12,6 +12,7 @@
 
   let UNITS = {};
   let UNIT_NAMES = {};
+  let STRUCTURES = {};
   let CARDS = {};
   let STARTER_DECK = [];
   let SHOP_WEIGHTS = [];
@@ -92,19 +93,26 @@
 
   const numVal = (v, def = 0) => (v === '' || v === undefined || v === null || Number.isNaN(Number(v))) ? def : Number(v);
   const boolVal = (v) => ['1','true','yes','y'].includes(String(v || '').trim().toLowerCase());
+  const getStructDef = (id) => STRUCTURES[id] || CARDS[id];
 
   async function loadGameData() {
-    const [uRes, cRes] = await Promise.all([
+    const [uRes, cRes, sRes] = await Promise.all([
       fetch('data/units.csv', { cache:'no-store' }),
-      fetch('data/cards.csv', { cache:'no-store' })
+      fetch('data/cards.csv', { cache:'no-store' }),
+      fetch('data/structures.csv', { cache:'no-store' }).catch(() => ({ ok:false }))
     ]);
     if (!uRes.ok || !cRes.ok) throw new Error('Failed to load data/units.csv or data/cards.csv');
-    const [uText, cText] = await Promise.all([uRes.text(), cRes.text()]);
+    const [uText, cText, sText] = await Promise.all([
+      uRes.text(),
+      cRes.text(),
+      sRes.ok ? sRes.text() : Promise.resolve('')
+    ]);
 
     const uRows = parseCSV(uText);
+    const sRows = sText ? parseCSV(sText) : [];
     const cRows = parseCSV(cText);
 
-    UNITS = {}; UNIT_NAMES = {}; CARDS = {};
+    UNITS = {}; UNIT_NAMES = {}; STRUCTURES = {}; CARDS = {};
     STARTER_DECK = []; SHOP_WEIGHTS = []; CHEST_POOL = [];
 
     for (const r of uRows) {
@@ -130,27 +138,65 @@
       UNIT_NAMES[r.id] = r.name || r.id;
     }
 
-    for (const r of cRows) {
+    for (const r of sRows) {
       if (!r.id) continue;
-      const card = {
+      STRUCTURES[r.id] = {
         id: r.id,
         name: r.name || r.id,
-        kind: r.kind || 'unit',
-        bType: r.bType || r.kind || 'unit',
+        bType: r.bType || 'support',
+        w: numVal(r.w, 2),
+        h: numVal(r.h, 2),
+        hp: numVal(r.hp, 200),
+        income: numVal(r.income, 0),
+        unit: r.unit || '',
+        count: Math.max(1, Math.floor(numVal(r.count, 1))),
+        interval: r.interval !== '' ? Math.max(0.5, numVal(r.interval, 8.0)) : 0,
+        range: numVal(r.range, 0),
+        dmg: numVal(r.dmg, 0),
+        cd: Math.max(0.1, numVal(r.cd, 1.0)),
+        splash: numVal(r.splash, 0),
+        healPerSec: numVal(r.healPerSec, 0),
+        healLvlBonus: numVal(r.healLvlBonus, 6),
+        healRadius: numVal(r.healRadius, 120),
+        adjGold: numVal(r.adjGold, 0),
+        adjDmg: numVal(r.adjDmg, 0),
+        adjArmor: numVal(r.adjArmor, 0),
+        adjSpawn: numVal(r.adjSpawn, 0),
+        tauntRadius: numVal(r.tauntRadius, 0),
+        veinHalf: boolVal(r.veinHalf),
+        workerUnit: r.workerUnit || '',
+        workerCount: Math.max(1, Math.floor(numVal(r.workerCount, 1))),
+        sprite: r.sprite || r.id
+      };
+    }
+
+    for (const r of cRows) {
+      if (!r.id) continue;
+      const kind = r.kind || 'unit';
+      const structId = r.structure || r.id;
+      const sDef = kind === 'building' ? STRUCTURES[structId] : null;
+
+      const card = {
+        id: r.id,
+        name: r.name || sDef?.name || r.id,
+        kind,
+        bType: r.bType || sDef?.bType || kind,
         cost: numVal(r.cost, 50),
         desc: r.desc || ''
       };
-      if (r.w !== '') card.w = numVal(r.w, 2);
-      if (r.h !== '') card.h = numVal(r.h, 2);
-      if (r.hp !== '') card.hp = numVal(r.hp, 200);
-      if (r.income !== '') card.income = numVal(r.income, 0);
-      if (r.unit) card.unit = r.unit;
-      if (r.count !== '') card.count = Math.max(1, Math.floor(numVal(r.count, 1)));
-      if (r.interval !== '') card.interval = Math.max(0.5, numVal(r.interval, 8.0));
-      if (r.range !== '') card.range = numVal(r.range, 0);
-      if (r.dmg !== '') card.dmg = numVal(r.dmg, 0);
-      if (r.cd !== '') card.cd = Math.max(0.1, numVal(r.cd, 1.0));
-      if (r.splash !== '') card.splash = numVal(r.splash, 0);
+      if (kind === 'building') card.structure = structId;
+
+      if (r.w !== '') card.w = numVal(r.w, 2); else if (sDef) card.w = sDef.w;
+      if (r.h !== '') card.h = numVal(r.h, 2); else if (sDef) card.h = sDef.h;
+      if (r.hp !== '') card.hp = numVal(r.hp, 200); else if (sDef) card.hp = sDef.hp;
+      if (r.income !== '') card.income = numVal(r.income, 0); else if (sDef && sDef.income) card.income = sDef.income;
+      if (r.unit) card.unit = r.unit; else if (sDef && sDef.unit) card.unit = sDef.unit;
+      if (r.count !== '') card.count = Math.max(1, Math.floor(numVal(r.count, 1))); else if (sDef && sDef.unit) card.count = sDef.count;
+      if (r.interval !== '') card.interval = Math.max(0.5, numVal(r.interval, 8.0)); else if (sDef && sDef.interval) card.interval = sDef.interval;
+      if (r.range !== '') card.range = numVal(r.range, 0); else if (sDef && sDef.range) card.range = sDef.range;
+      if (r.dmg !== '') card.dmg = numVal(r.dmg, 0); else if (sDef && sDef.dmg) card.dmg = sDef.dmg;
+      if (r.cd !== '') card.cd = Math.max(0.1, numVal(r.cd, 1.0)); else if (sDef && sDef.range) card.cd = sDef.cd;
+      if (r.splash !== '') card.splash = numVal(r.splash, 0); else if (sDef && sDef.splash) card.splash = sDef.splash;
       if (r.radius !== '') card.radius = numVal(r.radius, 80);
       if (r.dur !== '') card.dur = numVal(r.dur, 8);
       if (r.heal !== '') card.heal = numVal(r.heal, 0);
@@ -159,9 +205,28 @@
       if (r.spellEffect) card.spellEffect = r.spellEffect;
       if (boolVal(r.titan)) card.titan = true;
       if (boolVal(r.rare)) card.rare = true;
-      card.sprite = r.sprite || (card.kind === 'unit' && card.unit ? (UNITS[card.unit]?.sprite || card.unit) : card.id);
 
+      card.sprite = r.sprite || sDef?.sprite || (card.kind === 'unit' && card.unit ? (UNITS[card.unit]?.sprite || card.unit) : card.id);
       CARDS[card.id] = card;
+
+      if (kind === 'building' && !STRUCTURES[structId]) {
+        STRUCTURES[structId] = {
+          id: structId, name: card.name, bType: card.bType, w: card.w || 2, h: card.h || 2, hp: card.hp || 200,
+          income: card.income || 0, unit: card.unit || '', count: card.count || 1, interval: card.interval || 0,
+          range: card.range || 0, dmg: card.dmg || 0, cd: card.cd || 1.0, splash: card.splash || 0,
+          healPerSec: structId === 'sanctum' ? 20 : (structId === 'shrine' ? 11 : 0),
+          healLvlBonus: 6, healRadius: structId === 'sanctum' ? 155 : 120,
+          adjGold: structId === 'windmill' ? 0.45 : 0,
+          adjDmg: structId === 'sanctum' ? 0.35 : (structId === 'forge' ? 0.30 : 0),
+          adjArmor: structId === 'forge' ? 2 : 0,
+          adjSpawn: structId === 'clockwork' ? 0.35 : 0,
+          tauntRadius: structId === 'wall' ? 135 : 0,
+          veinHalf: structId === 'mine',
+          workerUnit: structId === 'forge' ? 'blacksmith' : ((structId === 'farm' || structId === 'estate') ? 'farmer' : ''),
+          workerCount: structId === 'forge' ? 1 : 3,
+          sprite: card.sprite
+        };
+      }
 
       const sq = Math.max(0, Math.floor(numVal(r.starterQty, 0)));
       for (let i = 0; i < sq; i++) STARTER_DECK.push(card.id);
@@ -175,6 +240,7 @@
     if (ART.registerSprites) {
       ART.registerSprites([
         ...Object.values(UNITS).map(u => u.sprite),
+        ...Object.values(STRUCTURES).map(s => s.sprite),
         ...Object.values(CARDS).map(c => c.sprite)
       ]);
     }
@@ -336,8 +402,8 @@
 
     if (pvpMode !== 'guest') {
       for (let i = 0; i < 4; i++) { drawCardToHand(1, false); drawCardToHand(2, false); }
-      const pickBldg = (pref, bType) => CARDS[pref] ? pref : Object.keys(CARDS).find(k => CARDS[k].kind === 'building' && CARDS[k].bType === bType);
-      const stB = pickBldg('barracks', 'barracks') || Object.keys(CARDS).find(k => CARDS[k].kind === 'building');
+      const pickBldg = (pref, bType) => STRUCTURES[pref] ? pref : Object.keys(STRUCTURES).find(k => STRUCTURES[k].bType === bType);
+      const stB = pickBldg('barracks', 'barracks') || Object.keys(STRUCTURES)[0];
       const stE = pickBldg('farm', 'econ');
       const stT = pickBldg('watchtower', 'support');
       if (stB) { placeBuilding(1, stB, 75, 120, true); placeBuilding(2, stB, 295, 120, true); }
@@ -433,22 +499,22 @@
     return null;
   }
 
-  function canPlace(owner, cardId, gx, gy) {
-    const c = CARDS[cardId]; if (!c) return { ok:false };
+  function canPlace(owner, structId, gx, gy) {
+    const c = getStructDef(structId); if (!c) return { ok:false };
     const w = c.w || 2, h = c.h || 2, foot = { gx, gy, w, h };
     const hit = getBldgAt(gx, gy) || getBldgAt(gx + Math.floor(w/2), gy + Math.floor(h/2));
-    if (hit && hit.owner === owner && hit.cardId === cardId) return { ok:true, upg:true, target:hit };
+    if (hit && hit.owner === owner && hit.cardId === structId) return { ok:true, upg:true, target:hit };
     for (let y = gy; y < gy + h; y++) for (let x = gx; x < gx + w; x++) {
       if (isBlocked(x, y) || isWater(x, y) || getTowerAt(x, y) || getBldgAt(x, y)) return { ok:false };
-      if (cardId !== 'mine' && isVein(x, y)) return { ok:false };
+      if (!c.veinHalf && structId !== 'mine' && isVein(x, y)) return { ok:false };
     }
     if (state.buildings.some(b => b.owner !== owner && rectsNear(foot, b, 4))) return { ok:false };
     return { ok:true };
   }
 
-  function placeBuilding(owner, cardId, gx, gy, free = false) {
-    const c = CARDS[cardId]; if (!c) return false;
-    const chk = canPlace(owner, cardId, gx, gy);
+  function placeBuilding(owner, structId, gx, gy, free = false) {
+    const c = getStructDef(structId); if (!c) return false;
+    const chk = canPlace(owner, structId, gx, gy);
     if (!chk.ok) return false;
     if (chk.upg) {
       const b = chk.target, add = Math.round((c.hp || 200) * 0.45);
@@ -458,10 +524,14 @@
       return true;
     }
     const w = c.w || 2, h = c.h || 2, cx = (gx+w/2)*TILE, cy = (gy+h/2)*TILE, hp = c.hp || 200;
-    const bObj = { id: state.nextId++, owner, cardId, gx, gy, w, h, x: cx, y: cy, lvl: 1, hp, maxHp: hp, oh: 0, timer: c.interval ? c.interval*0.35 : 0, atkCd: 0 };
+    const bObj = { id: state.nextId++, owner, cardId: structId, gx, gy, w, h, x: cx, y: cy, lvl: 1, hp, maxHp: hp, oh: 0, timer: c.interval ? c.interval*0.35 : 0, atkCd: 0 };
     state.buildings.push(bObj);
-    if (cardId === 'forge' && UNITS.blacksmith) spawnUnit(owner, 'blacksmith', cx + (owner===1?28:-28), cy, { dmgMult:1, armor:0 }, bObj);
-    if ((cardId === 'farm' || cardId === 'estate') && UNITS.farmer) for (let i = 0; i < 3; i++) spawnUnit(owner, 'farmer', cx, cy, { dmgMult:1, armor:0 }, bObj);
+    const wUnit = c.workerUnit || (structId === 'forge' ? 'blacksmith' : ((structId === 'farm' || structId === 'estate') ? 'farmer' : ''));
+    const wCount = c.workerUnit ? (c.workerCount || 1) : (structId === 'forge' ? 1 : 3);
+    if (wUnit && UNITS[wUnit]) {
+      const sx = cx + (wCount === 1 ? (owner === 1 ? 28 : -28) : 0);
+      for (let i = 0; i < wCount; i++) spawnUnit(owner, wUnit, sx, cy, { dmgMult:1, armor:0 }, bObj);
+    }
     if (!free) { addRing(cx, cy, Math.max(w, h)*0.75, owner === 1 ? '#5eead4' : '#fb7185'); sfxAt('place', cx, cy); }
     flow.timer = 0;
     return true;
@@ -531,9 +601,11 @@
   function deployCard(owner, cardId, wx, wy, exactGx = null, exactGy = null) {
     const c = CARDS[cardId]; if (!c) return false;
     if (c.kind === 'building') {
-      const gx = exactGx !== null ? exactGx : Math.floor(wx / TILE - ((c.w || 2) - 1) / 2);
-      const gy = exactGy !== null ? exactGy : Math.floor(wy / TILE - ((c.h || 2) - 1) / 2);
-      return placeBuilding(owner, cardId, gx, gy);
+      const sId = c.structure || cardId;
+      const sc = getStructDef(sId) || c;
+      const gx = exactGx !== null ? exactGx : Math.floor(wx / TILE - ((sc.w || 2) - 1) / 2);
+      const gy = exactGy !== null ? exactGy : Math.floor(wy / TILE - ((sc.h || 2) - 1) / 2);
+      return placeBuilding(owner, sId, gx, gy);
     }
     if (c.kind === 'unit') {
       if (!UNITS[c.unit]) return false;
@@ -568,7 +640,10 @@
       } else if (eff === 'buff' || eff === 'chrono') {
         addRing(wx, wy, rad / TILE, eff === 'chrono' ? '#c4b5fd' : '#f5c451'); sfxAt('levelup', wx, wy);
         for (const u of state.units) if (u.owner === owner && Math.hypot(u.x-wx, u.y-wy) <= rad) u.bannerTimer = c.dur || 8;
-        if (eff === 'chrono') for (const b of state.buildings) if (b.owner === owner && CARDS[b.cardId]?.bType === 'barracks') b.timer = CARDS[b.cardId].interval || 8;
+        if (eff === 'chrono') for (const b of state.buildings) if (b.owner === owner) {
+          const sd = getStructDef(b.cardId);
+          if (sd?.bType === 'barracks') b.timer = sd.interval || 8;
+        }
       } else if (eff === 'repair') {
         addRing(wx, wy, rad / TILE, '#4ade80'); sfxAt('heal', wx, wy);
         for (const b of state.buildings) if (b.owner === owner && Math.hypot(b.x-wx, b.y-wy) <= rad) b.hp = Math.min(b.maxHp, b.hp + (c.heal || 150));
@@ -635,14 +710,15 @@
     }
     if (playSfx) sfxAt(cls === 'siege' || cls === 'titan' ? 'boom' : 'hit', t.x, t.y);
   }
-
-  function aiTryPlayCard(cardId, prof) {
+function aiTryPlayCard(cardId, prof) {
     const c = CARDS[cardId], aiB = state.buildings.filter(b => b.owner === 2);
     if (!c || !aiB.length) return false;
     if (c.kind === 'building') {
-      if (cardId === 'mine') {
-        const veins = state.veins.filter(v => v.gx >= prof.minX && canPlace(2, cardId, v.gx, v.gy).ok);
-        if (veins.length) { const v = veins[Math.floor(Math.random()*veins.length)]; return placeBuilding(2, cardId, v.gx, v.gy); }
+      const sId = c.structure || cardId;
+      const sc = getStructDef(sId) || c;
+      if (sc.veinHalf || sId === 'mine') {
+        const veins = state.veins.filter(v => v.gx >= prof.minX && canPlace(2, sId, v.gx, v.gy).ok);
+        if (veins.length) { const v = veins[Math.floor(Math.random()*veins.length)]; return placeBuilding(2, sId, v.gx, v.gy); }
       }
       const anchors = [...aiB];
       if (state.diff !== 'chill') {
@@ -653,8 +729,8 @@
         const anc = anchors[Math.floor(Math.random()*anchors.length)];
         const gx = anc.gx + Math.floor(Math.random()*16) - 8, gy = anc.gy + Math.floor(Math.random()*16) - 8;
         if (gx < prof.minX) continue;
-        const chk = canPlace(2, cardId, gx, gy);
-        if (chk.ok && (!chk.upg || i > 18)) return placeBuilding(2, cardId, gx, gy);
+        const chk = canPlace(2, sId, gx, gy);
+        if (chk.ok && (!chk.upg || i > 18)) return placeBuilding(2, sId, gx, gy);
       }
       return false;
     }
@@ -854,36 +930,37 @@
     const prof = AI_PROFILES[state.diff], inc = { 1:0.6, 2: pvpMode ? 0.6 : prof.baseInc };
     for (const b of state.buildings) {
       if (bns[b.owner].regen > 0 && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + bns[b.owner].regen * dt);
-      const c = CARDS[b.cardId]; if (!c) continue;
+      const c = getStructDef(b.cardId); if (!c) continue;
       if (c.bType === 'econ') {
-        const wm = adjBldgs(b, o => o.cardId === 'windmill');
-        const m = 1 + (b.lvl - 1)*0.45 + wm.reduce((s, w) => s + 0.45*w.lvl, 0);
-        inc[b.owner] += (c.income || 0) * (b.cardId === 'mine' && !mineOnVein(b) ? 0.5 : 1.0) * m * (!pvpMode && b.owner === 2 ? prof.econMult : 1);
+        const wm = adjBldgs(b, o => (getStructDef(o.cardId)?.adjGold || 0) > 0);
+        const m = 1 + (b.lvl - 1)*0.45 + wm.reduce((s, w) => s + (getStructDef(w.cardId).adjGold * w.lvl), 0);
+        const veinMult = ((c.veinHalf || b.cardId === 'mine') && !mineOnVein(b)) ? 0.5 : 1.0;
+        inc[b.owner] += (c.income || 0) * veinMult * m * (!pvpMode && b.owner === 2 ? prof.econMult : 1);
       }
       if (c.bType === 'barracks' && c.unit && UNITS[c.unit]) {
-        const cl = adjBldgs(b, o => o.cardId === 'clockwork');
+        const cl = adjBldgs(b, o => (getStructDef(o.cardId)?.adjSpawn || 0) > 0);
         const iv = c.interval || 9.0;
-        b.timer += dt * (1 + (b.lvl - 1)*0.22 + cl.reduce((s, x) => s + 0.35*x.lvl, 0)) * bns[b.owner].spawn;
+        b.timer += dt * (1 + (b.lvl - 1)*0.22 + cl.reduce((s, x) => s + (getStructDef(x.cardId).adjSpawn * x.lvl), 0)) * bns[b.owner].spawn;
         if (b.timer >= iv) {
           b.timer -= iv;
-          const fg = adjBldgs(b, o => o.cardId === 'forge' || o.cardId === 'sanctum');
-          const dmgM = 1 + (b.lvl - 1)*0.22 + fg.reduce((s, f) => s + (f.cardId==='sanctum'?0.35:0.3)*f.lvl, 0);
-          const armB = fg.reduce((s, f) => s + (f.cardId==='forge'?2*f.lvl:0), 0);
+          const fg = adjBldgs(b, o => { const sd = getStructDef(o.cardId); return (sd?.adjDmg || 0) > 0 || (sd?.adjArmor || 0) > 0; });
+          const dmgM = 1 + (b.lvl - 1)*0.22 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0) * f.lvl, 0);
+          const armB = fg.reduce((s, f) => s + (getStructDef(f.cardId).adjArmor || 0) * f.lvl, 0);
           const sx = b.x + (b.owner === 1 ? (b.w*TILE/2 + 12) : -(b.w*TILE/2 + 12));
           for (let i = 0; i < (c.count || 1); i++) spawnUnit(b.owner, c.unit, sx, b.y, { dmgMult:dmgM, armor:armB });
           addRing(b.x, b.y, Math.max(b.w, b.h)*0.6, b.owner === 1 ? '#5eead4' : '#fb7185'); sfxAt('spawn', b.x, b.y);
         }
       }
       if (c.range && (b.atkCd -= dt * bns[b.owner].atkSpd) <= 0) {
-        const fg = adjBldgs(b, o => o.cardId === 'forge' || o.cardId === 'sanctum');
-        const dmg = ((c.dmg || 15) + (b.lvl - 1)*8) * (1 + fg.reduce((s, f) => s + 0.3*f.lvl, 0));
+        const fg = adjBldgs(b, o => (getStructDef(o.cardId)?.adjDmg || 0) > 0);
+        const dmg = ((c.dmg || 15) + (b.lvl - 1)*8) * (1 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0) * f.lvl, 0));
         let best = null, bd = c.range * bns[b.owner].range;
         for (const u of state.units) if (u.owner !== b.owner && u.owner !== 3) { const d = Math.hypot(u.x-b.x, u.y-b.y); if (d <= bd) { bd = d; best = u; } }
         if (best) { b.atkCd = c.cd || 1.0; sfxAt('bow', b.x, b.y); state.projectiles.push({ owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y, isB:false, spd:390, dmg, cls:'ranged', ap:true, splash:c.splash||0, color:b.owner===1?'#67e8f9':'#fda4af' }); }
       }
-      if ((b.cardId === 'shrine' || b.cardId === 'sanctum') && (b.timer += dt) >= 1) {
+      if ((c.healPerSec || 0) > 0 && (b.timer += dt) >= 1) {
         b.timer -= 1;
-        const h = (b.cardId==='sanctum'?20:11) + (b.lvl-1)*6, rad = b.cardId==='sanctum'?155:120; let ok = false;
+        const h = c.healPerSec + (b.lvl - 1)*(c.healLvlBonus || 6), rad = c.healRadius || 120; let ok = false;
         for (const u of state.units) if (u.owner === b.owner && u.hp < u.maxHp && Math.hypot(u.x-b.x, u.y-b.y) <= rad) { u.hp = Math.min(u.maxHp, u.hp+h); ok = true; }
         if (ok) { addRing(b.x, b.y, rad/TILE, 'rgba(74,222,128,0.45)'); sfxAt('heal', b.x, b.y); }
       }
@@ -1011,9 +1088,14 @@
       if (!tgt && !patrolGoal && u.unitId !== 'blacksmith') {
         const scanR = u.unitId === 'farmer' ? 95 : (state.peaceful[u.owner] ? 150 : 240);
         if (u.unitId !== 'farmer') {
-          let wallBest = 135;
-          for (const b of state.buildings) if (b.owner !== u.owner && b.cardId === 'wall') {
-            const d = Math.hypot(b.x-u.x, b.y-u.y); if (d < wallBest) { wallBest = d; tgt = b; isB = true; }
+          let wallBest = Infinity;
+          for (const b of state.buildings) {
+            const sd = getStructDef(b.cardId);
+            const tr = sd?.tauntRadius || (b.cardId === 'wall' ? 135 : 0);
+            if (b.owner !== u.owner && tr > 0) {
+              const d = Math.hypot(b.x-u.x, b.y-u.y);
+              if (d <= tr && d < wallBest) { wallBest = d; tgt = b; isB = true; }
+            }
           }
         }
         if (!tgt) {
@@ -1231,12 +1313,16 @@
       const c = CARDS[dragCard.id];
       if (c.kind === 'building') {
         for (const b of state.buildings) if (b.owner !== myId) ART.drawIsoPoly(ctx, b.gx - 4, b.gy - 4, b.w + 8, b.h + 8, 'rgba(251,113,133,0.10)', null);
-        const w = c.w || 2, h = c.h || 2;
+        const sId = c.structure || dragCard.id;
+        const sc = getStructDef(sId) || c;
+        const w = sc.w || 2, h = sc.h || 2;
         const gx = Math.floor(mouse.wx / TILE - (w - 1) / 2), gy = Math.floor(mouse.wy / TILE - (h - 1) / 2);
-        const chk = canPlace(myId, dragCard.id, gx, gy);
-        const offVeinMine = chk.ok && !chk.upg && dragCard.id === 'mine' && !mineOnVein({ gx, gy, w, h });
+        const chk = canPlace(myId, sId, gx, gy);
+        const offVeinMine = chk.ok && !chk.upg && (sc.veinHalf || sId === 'mine') && !mineOnVein({ gx, gy, w, h });
         ART.drawIsoPoly(ctx, gx, gy, w, h, !chk.ok ? 'rgba(251,113,133,0.34)' : (offVeinMine ? 'rgba(245,196,81,0.28)' : 'rgba(103,232,249,0.28)'), !chk.ok ? '#fb7185' : (offVeinMine ? '#f5c451' : '#67e8f9'), 2);
-        if (['forge','clockwork','windmill','sanctum'].includes(dragCard.id)) ART.drawIsoPoly(ctx, gx - 2, gy - 2, w + 4, h + 4, null, 'rgba(74,222,128,0.65)', 1.5);
+        if ((sc.adjGold || sc.adjDmg || sc.adjArmor || sc.adjSpawn) > 0 || ['forge','clockwork','windmill','sanctum'].includes(sId)) {
+          ART.drawIsoPoly(ctx, gx - 2, gy - 2, w + 4, h + 4, null, 'rgba(74,222,128,0.65)', 1.5);
+        }
       } else {
         const badUnit = c.kind === 'unit' && !UNITS[c.unit]?.flying && !findOpenSpot(mouse.wx, mouse.wy);
         ART.drawIsoEllipse(ctx, mouse.wx/TILE, mouse.wy/TILE, (c.radius || 28)/TILE,
@@ -1270,7 +1356,7 @@
       else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj, effZoom);
       else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE, effZoom);
       else if (it.kind === 'b') {
-        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c, effZoom);
+        const b = it.obj, c = getStructDef(b.cardId); ART.drawBuilding(ctx, b, c, effZoom);
         const top = ART.gridToIso(b.gx + b.w/2, b.gy + b.h/2), zOff = b.w >= 5 ? 46 : (b.w >= 4 ? 36 : 28), bw = 34;
         if (b.lvl > 1) { ctx.fillStyle = '#0b1216'; ctx.fillRect(top.x+12, top.y-zOff-8, 18, 11); ctx.fillStyle = '#f5c451'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('L'+b.lvl, top.x+21, top.y-zOff+1); }
         ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-6, bw, 3);
@@ -1466,12 +1552,15 @@
 
     const b = getBldgAt(mouse.gx, mouse.gy);
     if (b) {
-      const c = CARDS[b.cardId] || { name:b.cardId, desc:'' }, own = b.owner === myId ? '<span style="color:var(--blue)">Yours</span>' : '<span style="color:var(--red)">Enemy</span>';
+      const sDef = STRUCTURES[b.cardId], cDef = CARDS[b.cardId];
+      const name = sDef?.name || cDef?.name || b.cardId;
+      const desc = cDef?.desc || '';
+      const own = b.owner === myId ? '<span style="color:var(--blue)">Yours</span>' : '<span style="color:var(--red)">Enemy</span>';
       const ohStr = b.oh > 0 ? ` <span style="color:var(--cyn)">(+${Math.ceil(b.oh)} OH)</span>` : '';
       let extra = '';
-      if (b.cardId === 'mine') extra = mineOnVein(b) ? '<br><span style="color:var(--gold)">On Vein (100% yield)</span>' : '<br><span style="color:var(--mut)">Off Vein (50% yield)</span>';
+      if (sDef?.veinHalf || b.cardId === 'mine') extra = mineOnVein(b) ? '<br><span style="color:var(--gold)">On Vein (100% yield)</span>' : '<br><span style="color:var(--mut)">Off Vein (50% yield)</span>';
       tip.style.display = 'block'; tip.style.left = (e.clientX+12)+'px'; tip.style.top = (e.clientY-10)+'px';
-      tip.innerHTML = `<b>${c.name} (L${b.lvl})</b> — ${own}<br>HP: ${Math.ceil(b.hp)}/${b.maxHp}${ohStr}<br><span style="color:#d0e0da">${c.desc}</span>${extra}`;
+      tip.innerHTML = `<b>${name} (L${b.lvl})</b> — ${own}<br>HP: ${Math.ceil(b.hp)}/${b.maxHp}${ohStr}` + (desc ? `<br><span style="color:#d0e0da">${desc}</span>` : '') + extra;
       return;
     }
     tip.style.display = 'none';
@@ -1519,8 +1608,10 @@
         updateCoords(e);
         const c = CARDS[dragCard.id];
         if (c && pvpMode === 'guest') {
-          const gx = Math.floor(mouse.wx/TILE - ((c.w||2)-1)/2), gy = Math.floor(mouse.wy/TILE - ((c.h||2)-1)/2);
-          const ok = c.kind === 'building' ? canPlace(2, dragCard.id, gx, gy).ok : (c.kind !== 'unit' || !!UNITS[c.unit]?.flying || !!findOpenSpot(mouse.wx, mouse.wy));
+          const sId = c.structure || dragCard.id;
+          const sc = getStructDef(sId) || c;
+          const gx = Math.floor(mouse.wx/TILE - ((sc.w||2)-1)/2), gy = Math.floor(mouse.wy/TILE - ((sc.h||2)-1)/2);
+          const ok = c.kind === 'building' ? canPlace(2, sId, gx, gy).ok : (c.kind !== 'unit' || !!UNITS[c.unit]?.flying || !!findOpenSpot(mouse.wx, mouse.wy));
           if (ok) {
             NET.send({ type:'DEPLOY', idx:dragCard.idx, id:dragCard.id, gx, gy, wx:Math.round(mouse.wx), wy:Math.round(mouse.wy) });
             state.p[2].hand.splice(dragCard.idx, 1);
