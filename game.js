@@ -1,7 +1,7 @@
-// game.js — Structures + Units + Cards CSV, Smooth HiDPI, Min Zoom 1, 2x Terrain, Airships, WASD + Alt & PvP
+// game.js — Custom PNG Map Loader, Structures/Units/Cards CSV, Smooth HiDPI, Min Zoom 1, Airships, WASD + Alt & PvP
 (() => {
-  const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
-  const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
+  const TILE = 20, SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
+  let COLS = 370, ROWS = 244, WW = COLS * TILE, WH = ROWS * TILE;
   const cvs = document.getElementById('game'), ctx = cvs.getContext('2d');
 
   const sfxAt = (k, wx, wy, netEv = true) => {
@@ -17,6 +17,7 @@
   let STARTER_DECK = [];
   let SHOP_WEIGHTS = [];
   let CHEST_POOL = [];
+  let MAP_DATA = null;
 
   const CLS_TAG = {
     swarm:'Swarm (1.35× vs Ranged/Siege)',
@@ -42,9 +43,9 @@
   const TOWER_SLOTS = [[36,84],[36,156],[183,24],[183,216],[150,50],[216,50],[150,120],[216,120],[150,190],[216,190],[330,84],[330,156]];
 
   const AI_PROFILES = {
-    chill:  { startGold:50, baseInc:0.45, econMult:0.75, drawInt:6.4, playInt:2.6, shopInt:7.0, startTower:false, minX:215 },
-    normal: { startGold:75, baseInc:0.60, econMult:0.95, drawInt:4.8, playInt:1.8, shopInt:5.0, startTower:false, minX:170 },
-    hard:   { startGold:95, baseInc:0.75, econMult:1.15, drawInt:3.8, playInt:1.3, shopInt:3.5, startTower:true,  minX:120 }
+    chill:  { startGold:50, baseInc:0.45, econMult:0.75, drawInt:6.4, playInt:2.6, shopInt:7.0, startTower:false, minXFrac:0.58 },
+    normal: { startGold:75, baseInc:0.60, econMult:0.95, drawInt:4.8, playInt:1.8, shopInt:5.0, startTower:false, minXFrac:0.46 },
+    hard:   { startGold:95, baseInc:0.75, econMult:1.15, drawInt:3.8, playInt:1.3, shopInt:3.5, startTower:true,  minXFrac:0.32 }
   };
 
   let state, terrainCvs, worldSz = { w:0, h:0 }, viewW = 1200, viewH = 600, cam = { x:0, y:0, zoom:1.85 }, speedMult = 1, paused = false;
@@ -91,15 +92,101 @@
     });
   }
 
+  function parseMapImage(im) {
+    const w = im.naturalWidth, h = im.naturalHeight;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const data = g.getImageData(0, 0, w, h).data;
+
+    // 0:void, 1:grass, 2:rock, 3:water, 4:road, 5:vein, 6:tower, 7:p1, 8:p2
+    const PAL = [
+      [0,0,0], [60,180,75], [85,85,85], [0,153,255], [154,99,36],
+      [255,225,25], [145,30,180], [0,0,255], [255,0,0]
+    ];
+    const grid = new Uint8Array(w * h);
+    const land = Array.from({ length: h }, () => Array(w).fill(false));
+    const rocks = Array.from({ length: h }, () => Array(w).fill(false));
+    const water = Array.from({ length: h }, () => Array(w).fill(false));
+    const roads = Array.from({ length: h }, () => Array(w).fill(false));
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x, p = idx * 4, a = data[p + 3];
+        if (a < 128) continue;
+        const r = data[p], gr = data[p + 1], b = data[p + 2];
+        let best = 0, bestD = Infinity;
+        for (let k = 0; k < PAL.length; k++) {
+          const dr = r - PAL[k][0], dg = gr - PAL[k][1], db = b - PAL[k][2];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bestD) { bestD = d; best = k; }
+        }
+        grid[idx] = best;
+        if (best === 0) continue;
+        land[y][x] = true;
+        if (best === 2) rocks[y][x] = true;
+        else if (best === 3) water[y][x] = true;
+        else if (best === 4) roads[y][x] = true;
+      }
+    }
+
+    const vis = new Uint8Array(w * h);
+    function findClusters(code) {
+      const out = [], q = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const start = y * w + x;
+        if (grid[start] !== code || vis[start]) continue;
+        vis[start] = 1; q.length = 0; q.push(start);
+        let sx = 0, sy = 0, cnt = 0;
+        for (let qi = 0; qi < q.length; qi++) {
+          const cur = q[qi], cx = cur % w, cy = (cur / w) | 0;
+          sx += cx; sy += cy; cnt++;
+          for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+            const nx = cx + ox, ny = cy + oy;
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+              const ni = ny * w + nx;
+              if (!vis[ni] && grid[ni] === code) { vis[ni] = 1; q.push(ni); }
+            }
+          }
+        }
+        out.push({ cx: Math.round(sx / cnt), cy: Math.round(sy / cnt) });
+      }
+      return out;
+    }
+
+    const veins = findClusters(5).map(({ cx, cy }) => {
+      const gx = Math.max(2, Math.min(w - 5, cx - 1)), gy = Math.max(2, Math.min(h - 5, cy - 1));
+      for (let yy = gy; yy < gy + 3; yy++) for (let xx = gx; xx < gx + 3; xx++) { land[yy][xx] = true; rocks[yy][xx] = false; water[yy][xx] = false; }
+      return { gx, gy, w: 3, h: 3 };
+    });
+
+    const towers = findClusters(6).map(({ cx, cy }) => {
+      const gx = Math.max(2, Math.min(w - 6, cx - 2)), gy = Math.max(2, Math.min(h - 6, cy - 2));
+      for (let yy = gy; yy < gy + 4; yy++) for (let xx = gx; xx < gx + 4; xx++) { land[yy][xx] = true; rocks[yy][xx] = false; water[yy][xx] = false; }
+      return { gx, gy, w: 4, h: 4 };
+    });
+
+    const p1List = findClusters(7), p2List = findClusters(8);
+    const p1 = p1List[0] ? { gx: p1List[0].cx, gy: p1List[0].cy } : { gx: Math.round(w * 0.20), gy: Math.round(h * 0.50) };
+    const p2 = p2List[0] ? { gx: p2List[0].cx, gy: p2List[0].cy } : { gx: Math.round(w * 0.80), gy: Math.round(h * 0.50) };
+
+    return { cols: w, rows: h, land, rocks, water, roads, veins, towers, p1, p2 };
+  }
+
   const numVal = (v, def = 0) => (v === '' || v === undefined || v === null || Number.isNaN(Number(v))) ? def : Number(v);
   const boolVal = (v) => ['1','true','yes','y'].includes(String(v || '').trim().toLowerCase());
   const getStructDef = (id) => STRUCTURES[id] || CARDS[id];
 
   async function loadGameData() {
-    const [uRes, cRes, sRes] = await Promise.all([
+    const [uRes, cRes, sRes, mapImg] = await Promise.all([
       fetch('data/units.csv', { cache:'no-store' }),
       fetch('data/cards.csv', { cache:'no-store' }),
-      fetch('data/structures.csv', { cache:'no-store' }).catch(() => ({ ok:false }))
+      fetch('data/structures.csv', { cache:'no-store' }).catch(() => ({ ok:false })),
+      new Promise((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve(im.naturalWidth > 0 ? im : null);
+        im.onerror = () => resolve(null);
+        im.src = `data/map.png?v=${Date.now()}`;
+      })
     ]);
     if (!uRes.ok || !cRes.ok) throw new Error('Failed to load data/units.csv or data/cards.csv');
     const [uText, cText, sText] = await Promise.all([
@@ -107,6 +194,8 @@
       cRes.text(),
       sRes.ok ? sRes.text() : Promise.resolve('')
     ]);
+
+    MAP_DATA = mapImg ? parseMapImage(mapImg) : null;
 
     const uRows = parseCSV(uText);
     const sRows = sText ? parseCSV(sText) : [];
@@ -308,8 +397,8 @@
   function spawnChest(central = false) {
     if (state.chests.length >= 2) return;
     for (let i = 0; i < 40; i++) {
-      const gx = central ? (168 + Math.floor(Math.random()*34)) : (95 + Math.floor(Math.random()*180));
-      const gy = central ? (98 + Math.floor(Math.random()*48)) : (30 + Math.floor(Math.random()*184));
+      const gx = central ? Math.floor(COLS*0.45 + Math.random()*COLS*0.10) : Math.floor(COLS*0.25 + Math.random()*COLS*0.50);
+      const gy = central ? Math.floor(ROWS*0.40 + Math.random()*ROWS*0.20) : Math.floor(ROWS*0.12 + Math.random()*ROWS*0.76);
       if (state.land[gy]?.[gx] && !state.rocks[gy][gx] && !state.water[gy][gx] && !getBldgAt(gx,gy) && !getTowerAt(gx,gy)) {
         const cx = (gx+0.5)*TILE, cy = (gy+0.5)*TILE;
         state.chests.push({ id: state.nextId++, x: cx, y: cy });
@@ -323,7 +412,7 @@
     const def = UNITS[kind];
     if (!def) return;
     for (let i = 0; i < 35; i++) {
-      const gx = 20 + Math.floor(Math.random()*(COLS-40)), gy = 20 + Math.floor(Math.random()*(ROWS-40));
+      const gx = 16 + Math.floor(Math.random()*Math.max(10, COLS-32)), gy = 16 + Math.floor(Math.random()*Math.max(10, ROWS-32));
       if (state.land[gy]?.[gx] && !state.rocks[gy][gx] && !state.water[gy][gx] && !getBldgAt(gx,gy) && !getTowerAt(gx,gy)) {
         const wx = (gx+0.5)*TILE, wy = (gy+0.5)*TILE;
         state.units.push({
@@ -344,6 +433,17 @@
       shop: [rollShop(), rollShop(), rollShop(), rollShop()].filter(Boolean),
       drawCount: deck.length, discCount: 0, pendingChest: null
     };
+  }
+
+  function placeNear(owner, structId, gx, gy) {
+    if (placeBuilding(owner, structId, gx, gy, true)) return true;
+    for (let rad = 1; rad <= 12; rad++) {
+      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
+        if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue;
+        if (placeBuilding(owner, structId, gx + dx, gy + dy, true)) return true;
+      }
+    }
+    return false;
   }
 
   function initGame(mode = null) {
@@ -369,11 +469,34 @@
     document.getElementById('b-pvp-leave').style.display = pvpMode ? 'inline-block' : 'none';
     ['ghost','shop-modal','chest-modal','overlay'].forEach(id => document.getElementById(id).style.display = 'none');
 
-    const { land, rocks, water } = buildMapLayout();
+    let land, rocks, water, roads = null, veins, rawTowers, p1Start, p2Start;
+    if (MAP_DATA) {
+      COLS = MAP_DATA.cols; ROWS = MAP_DATA.rows; WW = COLS * TILE; WH = ROWS * TILE;
+      land = MAP_DATA.land.map(r => [...r]);
+      rocks = MAP_DATA.rocks.map(r => [...r]);
+      water = MAP_DATA.water.map(r => [...r]);
+      roads = MAP_DATA.roads.map(r => [...r]);
+      veins = MAP_DATA.veins.map(v => ({ ...v }));
+      rawTowers = MAP_DATA.towers;
+      p1Start = MAP_DATA.p1; p2Start = MAP_DATA.p2;
+    } else {
+      COLS = 370; ROWS = 244; WW = COLS * TILE; WH = ROWS * TILE;
+      ({ land, rocks, water } = buildMapLayout());
+      veins = [
+        { gx:36,gy:50,w:3,h:3 },  { gx:36,gy:190,w:3,h:3 }, { gx:60,gy:120,w:3,h:3 },
+        { gx:84,gy:50,w:3,h:3 },  { gx:84,gy:190,w:3,h:3 }, { gx:116,gy:50,w:3,h:3 }, { gx:116,gy:190,w:3,h:3 },
+        { gx:140,gy:120,w:3,h:3 },{ gx:184,gy:120,w:3,h:3 },{ gx:228,gy:120,w:3,h:3 },
+        { gx:250,gy:50,w:3,h:3 }, { gx:250,gy:190,w:3,h:3 },{ gx:284,gy:50,w:3,h:3 }, { gx:284,gy:190,w:3,h:3 },
+        { gx:308,gy:120,w:3,h:3 },{ gx:330,gy:50,w:3,h:3 }, { gx:330,gy:190,w:3,h:3 }
+      ];
+      rawTowers = TOWER_SLOTS.map(([gx, gy]) => ({ gx, gy, w:4, h:4 }));
+      p1Start = { gx:75, gy:120 }; p2Start = { gx:295, gy:120 };
+    }
+
     const shuffledBonuses = shuffle(Object.keys(TOWER_DEFS));
-    const mapTowers = TOWER_SLOTS.map(([gx, gy], i) => {
-      const bKey = shuffledBonuses[i], td = TOWER_DEFS[bKey];
-      return { id:i+1, gx, gy, w:4, h:4, rad:4, p1:false, p2:false, bonus:bKey, name:td.name, desc:td.desc };
+    const mapTowers = rawTowers.map((t, i) => {
+      const bKey = shuffledBonuses[i % shuffledBonuses.length], td = TOWER_DEFS[bKey];
+      return { id:i+1, gx:t.gx, gy:t.gy, w:t.w||4, h:t.h||4, rad:4, p1:false, p2:false, bonus:bKey, name:td.name, desc:td.desc };
     });
 
     state = {
@@ -387,14 +510,7 @@
         1:{ dmg:1, gold:1, siege:1, spawn:1, move:1, armor:0, hpMult:1, atkSpd:1, range:1, regen:0, drawSpd:1, overheal:0, bounty:1, thorns:0 },
         2:{ dmg:1, gold:1, siege:1, spawn:1, move:1, armor:0, hpMult:1, atkSpd:1, range:1, regen:0, drawSpd:1, overheal:0, bounty:1, thorns:0 }
       },
-      veins: [
-        { gx:36,gy:50,w:3,h:3 },  { gx:36,gy:190,w:3,h:3 }, { gx:60,gy:120,w:3,h:3 },
-        { gx:84,gy:50,w:3,h:3 },  { gx:84,gy:190,w:3,h:3 }, { gx:116,gy:50,w:3,h:3 }, { gx:116,gy:190,w:3,h:3 },
-        { gx:140,gy:120,w:3,h:3 },{ gx:184,gy:120,w:3,h:3 },{ gx:228,gy:120,w:3,h:3 },
-        { gx:250,gy:50,w:3,h:3 }, { gx:250,gy:190,w:3,h:3 },{ gx:284,gy:50,w:3,h:3 }, { gx:284,gy:190,w:3,h:3 },
-        { gx:308,gy:120,w:3,h:3 },{ gx:330,gy:50,w:3,h:3 }, { gx:330,gy:190,w:3,h:3 }
-      ],
-      mapTowers, chests: [], chestTimer: 60, wildTimer: 25,
+      veins, mapTowers, chests: [], chestTimer: 60, wildTimer: 25,
       buildings: [], units: [], projectiles: [], effects: [],
       p: { 1: makePlayerState(), 2: makePlayerState() },
       aiPlayTimer: 2.0, aiShopTimer: prof.shopInt, selectedUnits: new Set(), nextId: 1
@@ -406,19 +522,20 @@
       const stB = pickBldg('barracks', 'barracks') || Object.keys(STRUCTURES)[0];
       const stE = pickBldg('farm', 'econ');
       const stT = pickBldg('watchtower', 'support');
-      if (stB) { placeBuilding(1, stB, 75, 120, true); placeBuilding(2, stB, 295, 120, true); }
-      if (stE) { placeBuilding(1, stE, 70, 112, true); placeBuilding(2, stE, 300, 112, true); }
-      if (stT) { placeBuilding(1, stT, 83, 121, true); if (pvpMode === 'host' || prof.startTower) placeBuilding(2, stT, 289, 121, true); }
+      if (stB) { placeNear(1, stB, p1Start.gx, p1Start.gy); placeNear(2, stB, p2Start.gx, p2Start.gy); }
+      if (stE) { placeNear(1, stE, p1Start.gx - 5, p1Start.gy - 8); placeNear(2, stE, p2Start.gx + 5, p2Start.gy - 8); }
+      if (stT) { placeNear(1, stT, p1Start.gx + 8, p1Start.gy + 1); if (pvpMode === 'host' || prof.startTower) placeNear(2, stT, p2Start.gx - 6, p2Start.gy + 1); }
       if (UNITS.deer)  for (let i = 0; i < 8; i++) spawnWildlife('deer');
       if (UNITS.bear)  for (let i = 0; i < 5; i++) spawnWildlife('bear');
       if (UNITS.dryad) for (let i = 0; i < 4; i++) spawnWildlife('dryad');
     }
 
     worldSz = ART.getWorldSize(COLS, ROWS);
-    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins);
+    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins, roads);
     resizeCanvas();
     cam.zoom = 1.85;
-    const p0 = ART.gridToIso(myId === 1 ? 80 : 290, 122);
+    const anchor = myId === 1 ? p1Start : p2Start;
+    const p0 = ART.gridToIso(anchor.gx + 2, anchor.gy + 2);
     cam.x = p0.x - (viewW / cam.zoom) * (myId === 1 ? 0.35 : 0.65);
     cam.y = p0.y - (viewH / cam.zoom) * 0.5;
     clampCam();
@@ -713,22 +830,23 @@
 function aiTryPlayCard(cardId, prof) {
     const c = CARDS[cardId], aiB = state.buildings.filter(b => b.owner === 2);
     if (!c || !aiB.length) return false;
+    const minX = Math.round(COLS * prof.minXFrac);
     if (c.kind === 'building') {
       const sId = c.structure || cardId;
       const sc = getStructDef(sId) || c;
       if (sc.veinHalf || sId === 'mine') {
-        const veins = state.veins.filter(v => v.gx >= prof.minX && canPlace(2, sId, v.gx, v.gy).ok);
+        const veins = state.veins.filter(v => v.gx >= minX && canPlace(2, sId, v.gx, v.gy).ok);
         if (veins.length) { const v = veins[Math.floor(Math.random()*veins.length)]; return placeBuilding(2, sId, v.gx, v.gy); }
       }
       const anchors = [...aiB];
       if (state.diff !== 'chill') {
-        const openT = state.mapTowers.filter(mt => !mt.p2 && mt.gx >= prof.minX);
+        const openT = state.mapTowers.filter(mt => !mt.p2 && mt.gx >= minX);
         if (openT.length && Math.random() < 0.45) anchors.unshift(openT[Math.floor(Math.random()*openT.length)]);
       }
       for (let i = 0; i < 28; i++) {
         const anc = anchors[Math.floor(Math.random()*anchors.length)];
         const gx = anc.gx + Math.floor(Math.random()*16) - 8, gy = anc.gy + Math.floor(Math.random()*16) - 8;
-        if (gx < prof.minX) continue;
+        if (gx < minX) continue;
         const chk = canPlace(2, sId, gx, gy);
         if (chk.ok && (!chk.upg || i > 18)) return placeBuilding(2, sId, gx, gy);
       }
@@ -738,8 +856,8 @@ function aiTryPlayCard(cardId, prof) {
       const front = aiB.reduce((a, b) => a.gx < b.gx ? a : b);
       const threat = state.units.find(u => u.owner === 1 && u.x > front.x - 280);
       if (threat) return deployCard(2, cardId, Math.min(WW - TILE*8, threat.x + 80), threat.y);
-      const laneY = [52, 122, 192][Math.floor(Math.random()*3)] * TILE;
-      return deployCard(2, cardId, Math.max(front.x - 140, prof.minX*TILE), laneY + (Math.random()-0.5)*40);
+      const laneY = [0.21, 0.50, 0.79][Math.floor(Math.random()*3)] * ROWS * TILE;
+      return deployCard(2, cardId, Math.max(front.x - 140, minX*TILE), laneY + (Math.random()-0.5)*40);
     }
     if (c.kind === 'spell') {
       const eff = c.spellEffect || (cardId === 'pot_of_greed' ? 'draw' : (cardId === 'repair' ? 'repair' : (cardId === 'chronomancer' ? 'chrono' : (cardId === 'banner' ? 'buff' : 'damage'))));
@@ -1781,7 +1899,7 @@ function aiTryPlayCard(cardId, prof) {
       document.getElementById('u-inc').textContent = `(+${state.income[myId].toFixed(1)}/s)`;
       document.getElementById('u-pb').textContent = state.buildings.filter(b => b.owner === myId).length;
       document.getElementById('u-eb').textContent = state.buildings.filter(b => b.owner === opId).length;
-      document.getElementById('u-tw').textContent = `${state.towerBonus[myId]}/12${state.peaceful[myId] ? ' 🕊' : ''}`;
+      document.getElementById('u-tw').textContent = `${state.towerBonus[myId]}/${state.mapTowers.length}${state.peaceful[myId] ? ' 🕊' : ''}`;
       document.getElementById('shop-gold').textContent = `(${Math.floor(state.gold[myId])}g)`;
       document.getElementById('draw-bar').style.width = ps.hand.length >= SOFT_HAND ? '100%' : `${Math.min(100, (ps.drawTimer / DRAW_INT) * 100)}%`;
       const sc = document.getElementById('shop-row').children;

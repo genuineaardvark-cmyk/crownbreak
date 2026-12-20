@@ -1,4 +1,4 @@
-// art.js — Smooth Environment/Buildings + Pixel-Art Units Only + 2x Chunked Terrain
+// art.js — Custom Map Roads Support, Smooth Environment + Pixel-Art Units Only, 2x Chunked Terrain
 window.ART = (() => {
   const ISO_W = 28, ISO_H = 14;
   let COLS = 370, ROWS = 244, OX = ROWS * (ISO_W / 2), OY = 70;
@@ -195,6 +195,13 @@ window.ART = (() => {
     return false;
   }
 
+  function isRoadAt(t, gx, gy) {
+    const { cols, rows, land, rocks, water, roads } = t;
+    if (gx < 0 || gx >= cols || gy < 0 || gy >= rows || !land[gy][gx] || rocks[gy][gx] || water[gy][gx]) return false;
+    if (roads) return !!roads[gy]?.[gx];
+    return isRoadTile(cols, rows, land, rocks, water, gx, gy);
+  }
+
   function getChunk(cx, cy) {
     const key = `${cx}_${cy}`;
     if (chunkCache.has(key)) {
@@ -244,7 +251,7 @@ window.ART = (() => {
 
         const h = hash(col, r);
         const waterN = subs.filter(([x, y]) => water[y][x]).length;
-        const roadN = subs.filter(([x, y]) => isRoadTile(cols, rows, land, rocks, water, x, y)).length;
+        const roadN = subs.filter(([x, y]) => isRoadAt(lastTerrain, x, y)).length;
 
         if (subs.length === 4 && hasGrass) {
           if (waterN >= 3 && waterPool.length) {
@@ -259,7 +266,7 @@ window.ART = (() => {
               if (water[sy][sx]) {
                 if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, CHUNK_SCALE);
                 else drawIsoPoly(g, sx, sy, 1, 1, '#266c78', null);
-              } else if (isRoadTile(cols, rows, land, rocks, water, sx, sy)) {
+              } else if (isRoadAt(lastTerrain, sx, sy)) {
                 if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, CHUNK_SCALE);
                 else drawIsoPoly(g, sx, sy, 1, 1, '#585d50', null);
               }
@@ -271,7 +278,7 @@ window.ART = (() => {
             if (water[sy][sx]) {
               if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, CHUNK_SCALE);
               else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#236470' : '#29727f', 'rgba(103,232,249,0.12)', 1);
-            } else if (isRoadTile(cols, rows, land, rocks, water, sx, sy)) {
+            } else if (isRoadAt(lastTerrain, sx, sy)) {
               if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, CHUNK_SCALE);
               else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#545a4d' : '#5e6354', null);
             } else if (hasGrass) {
@@ -352,7 +359,7 @@ window.ART = (() => {
         let colFill = '#2f5947';
         if (rocks[r]?.[col]) colFill = '#3b5163';
         else if (water[r]?.[col]) colFill = '#266c78';
-        else if (isRoadTile(cols, rows, land, rocks, water, col, r)) colFill = '#5c5f4e';
+        else if (isRoadAt(t, col, r)) colFill = '#5c5f4e';
         drawIsoPoly(g, col, r, 2, 2, colFill, null);
       }
     }
@@ -360,14 +367,14 @@ window.ART = (() => {
     g.restore();
   }
 
-  function buildTerrain(cols, rows, land, rocks, water, veins) {
+  function buildTerrain(cols, rows, land, rocks, water, veins, roads = null) {
     setGrid(cols, rows);
     chunkCache.clear();
     const ws = getWorldSize(cols, rows), scale = 0.25;
     const c = document.createElement('canvas');
     c.width = Math.ceil(ws.w * scale);
     c.height = Math.ceil(ws.h * scale);
-    lastTerrain = { c, cols, rows, land, rocks, water, veins, scale };
+    lastTerrain = { c, cols, rows, land, rocks, water, veins, roads, scale };
     paintMinimap(lastTerrain);
     return c;
   }
@@ -460,7 +467,7 @@ window.ART = (() => {
     const isAir = u.unitId === 'airship';
     const spriteKey = def.sprite || u.unitId;
     const prevS = g.imageSmoothingEnabled;
-    g.imageSmoothingEnabled = false; // Keep pixel-art crispness on units only
+    g.imageSmoothingEnabled = false;
 
     if (u.inWater) {
       g.strokeStyle = 'rgba(165,243,252,0.75)'; g.lineWidth = 1.4;
