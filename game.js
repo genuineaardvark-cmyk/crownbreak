@@ -1,4 +1,4 @@
-// game.js — 2x Chunked Terrain, Mipmapped Props, CSV Pool, Airships, WASD + Alt & PvP
+// game.js — Smooth HiDPI Rendering, Min Zoom 1, 2x Chunked Terrain, CSV Pool, Airships, WASD + Alt & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -46,7 +46,7 @@
     hard:   { startGold:95, baseInc:0.75, econMult:1.15, drawInt:3.8, playInt:1.3, shopInt:3.5, startTower:true,  minX:120 }
   };
 
-  let state, terrainCvs, worldSz = { w:0, h:0 }, cam = { x:0, y:0, zoom:1.85 }, speedMult = 1, paused = false;
+  let state, terrainCvs, worldSz = { w:0, h:0 }, viewW = 1200, viewH = 600, cam = { x:0, y:0, zoom:1.85 }, speedMult = 1, paused = false;
   let pvpMode = null, myId = 1, opId = 2, netEvents = [], snapTimer = 0, chestAutoTimer = 0;
   let rematch = { me:false, op:false }, pingT = 0;
   let keys = {}, dragCard = null, rightDrag = null, miniDrag = false, shopOpen = false, chestOpen = false;
@@ -219,9 +219,22 @@
     return { land, rocks, water };
   }
 
+  function resizeCanvas() {
+    const wrap = document.getElementById('wrap');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    viewW = wrap.clientWidth || 1200;
+    viewH = wrap.clientHeight || 600;
+    const pw = Math.round(viewW * dpr), ph = Math.round(viewH * dpr);
+    if (cvs.width !== pw || cvs.height !== ph) {
+      cvs.width = pw; cvs.height = ph;
+      return true;
+    }
+    return false;
+  }
+
   function clampCam() {
     if (!worldSz.w) return;
-    const vw = cvs.width / cam.zoom, vh = cvs.height / cam.zoom;
+    const vw = viewW / cam.zoom, vh = viewH / cam.zoom;
     cam.x = Math.max(-120, Math.min(Math.max(0, worldSz.w - vw + 120), cam.x));
     cam.y = Math.max(-100, Math.min(Math.max(0, worldSz.h - vh + 100), cam.y));
   }
@@ -337,12 +350,11 @@
 
     worldSz = ART.getWorldSize(COLS, ROWS);
     terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins);
-    const wrap = document.getElementById('wrap');
-    cvs.width = wrap.clientWidth || 1200; cvs.height = wrap.clientHeight || 600;
+    resizeCanvas();
     cam.zoom = 1.85;
     const p0 = ART.gridToIso(myId === 1 ? 80 : 290, 122);
-    cam.x = p0.x - (cvs.width / cam.zoom) * (myId === 1 ? 0.35 : 0.65);
-    cam.y = p0.y - (cvs.height / cam.zoom) * 0.5;
+    cam.x = p0.x - (viewW / cam.zoom) * (myId === 1 ? 0.35 : 0.65);
+    cam.y = p0.y - (viewH / cam.zoom) * 0.5;
     clampCam();
     flow.timer = 0;
     if (pvpMode !== 'guest') recomputeFlow();
@@ -1196,16 +1208,19 @@
   }
 
   const MM = { w:212, h:116, pad:12 };
-  const mmRect = () => ({ x:cvs.width - MM.w - MM.pad, y:12, w:MM.w, h:MM.h });
+  const mmRect = () => ({ x:viewW - MM.w - MM.pad, y:12, w:MM.w, h:MM.h });
 
   function draw() {
-    const wrap = document.getElementById('wrap');
-    if (cvs.width !== wrap.clientWidth || cvs.height !== wrap.clientHeight) { cvs.width = wrap.clientWidth; cvs.height = wrap.clientHeight; clampCam(); }
-    const vw = cvs.width / cam.zoom, vh = cvs.height / cam.zoom;
+    if (resizeCanvas()) clampCam();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vw = viewW / cam.zoom, vh = viewH / cam.zoom;
+    const effZoom = cam.zoom * dpr;
     if (window.SFX) SFX.setCamera(cam.x + vw/2, cam.y + vh/2, vw, vh);
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#091116'; ctx.fillRect(0, 0, cvs.width, cvs.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#091116'; ctx.fillRect(0, 0, viewW, viewH);
 
     ctx.save();
     ctx.scale(cam.zoom, cam.zoom);
@@ -1251,11 +1266,11 @@
       })
     ];
     for (const it of isoSort(items)) {
-      if (it.kind === 'pr') ART.drawProp(ctx, it.obj, cam.zoom);
-      else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj, cam.zoom);
-      else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE, cam.zoom);
+      if (it.kind === 'pr') ART.drawProp(ctx, it.obj, effZoom);
+      else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj, effZoom);
+      else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE, effZoom);
       else if (it.kind === 'b') {
-        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c, cam.zoom);
+        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c, effZoom);
         const top = ART.gridToIso(b.gx + b.w/2, b.gy + b.h/2), zOff = b.w >= 5 ? 46 : (b.w >= 4 ? 36 : 28), bw = 34;
         if (b.lvl > 1) { ctx.fillStyle = '#0b1216'; ctx.fillRect(top.x+12, top.y-zOff-8, 18, 11); ctx.fillStyle = '#f5c451'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('L'+b.lvl, top.x+21, top.y-zOff+1); }
         ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-6, bw, 3);
@@ -1323,11 +1338,11 @@
     for (const b of state.buildings) { const pt = ART.gridToIso(b.gx+b.w/2, b.gy+b.h/2); ctx.fillStyle = b.owner===myId?'#5eead4':'#fb7185'; ctx.fillRect(m.x+pt.x*sx-2, m.y+pt.y*sy-2, 4, 4); }
     for (const u of state.units) { const pt = ART.gridToIso(u.x/TILE, u.y/TILE); ctx.fillStyle = u.owner===3?'#f5c451':(u.owner===myId?'#a5f3fc':'#fecdd3'); ctx.fillRect(m.x+pt.x*sx-1, m.y+pt.y*sy-1, 2, 2); }
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
-    ctx.strokeRect(m.x + cam.x*sx, m.y + cam.y*sy, (cvs.width/cam.zoom)*sx, (cvs.height/cam.zoom)*sy);
+    ctx.strokeRect(m.x + cam.x*sx, m.y + cam.y*sy, (viewW/cam.zoom)*sx, (viewH/cam.zoom)*sy);
 
     if (paused) {
-      ctx.fillStyle = 'rgba(10,17,22,0.72)'; ctx.fillRect(cvs.width/2 - 90, 18, 180, 34);
-      ctx.fillStyle = '#f5c451'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', cvs.width/2, 40);
+      ctx.fillStyle = 'rgba(10,17,22,0.72)'; ctx.fillRect(viewW/2 - 90, 18, 180, 34);
+      ctx.fillStyle = '#f5c451'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW/2, 40);
     }
     if (lastErr) {
       ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 480, 28);
@@ -1402,8 +1417,8 @@
 
   function panToMinimap(sx, sy) {
     const m = mmRect();
-    cam.x = ((sx-m.x)/m.w)*worldSz.w - (cvs.width/cam.zoom)/2;
-    cam.y = ((sy-m.y)/m.h)*worldSz.h - (cvs.height/cam.zoom)/2;
+    cam.x = ((sx-m.x)/m.w)*worldSz.w - (viewW/cam.zoom)/2;
+    cam.y = ((sy-m.y)/m.h)*worldSz.h - (viewH/cam.zoom)/2;
     clampCam();
   }
 
@@ -1466,7 +1481,7 @@
     if (!state) return;
     e.preventDefault(); updateCoords(e);
     const ixB = mouse.ix, iyB = mouse.iy;
-    cam.zoom = Math.max(1.00, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    cam.zoom = Math.max(1, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     cam.x = ixB - mouse.sx / cam.zoom; cam.y = iyB - mouse.sy / cam.zoom; clampCam();
   }, { passive: false });
 
