@@ -1,4 +1,4 @@
-// art.js — Dynamic CSV Sprite Loader, 370x244 Map, Airship & Quarry Sprites
+// art.js — Live High-Res Terrain Props, Downscale Smoothing, CSV Sprite Loader & Airships
 window.ART = (() => {
   const ISO_W = 28, ISO_H = 14;
   let COLS = 370, ROWS = 244, OX = ROWS * (ISO_W / 2), OY = 70;
@@ -110,15 +110,57 @@ window.ART = (() => {
     if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); }
   }
 
+  function drawImgResampled(g, im, dx, dy, dw, dh) {
+    const prevS = g.imageSmoothingEnabled, prevQ = g.imageSmoothingQuality;
+    const down = im.naturalWidth > dw * 1.25;
+    g.imageSmoothingEnabled = down;
+    if (down) g.imageSmoothingQuality = 'high';
+    g.drawImage(im, dx, dy, dw, dh);
+    g.imageSmoothingEnabled = prevS;
+    g.imageSmoothingQuality = prevQ;
+  }
+
   function drawGroundTile(g, key, gx, gy, span) {
     const im = IMG[key];
     const nPt = gridToIso(gx, gy), p = gridToIso(gx + span / 2, gy + span / 2);
     const w = span * ISO_W + 1, h = w * (im.naturalHeight / im.naturalWidth);
-    g.drawImage(im, Math.round(p.x - w / 2), Math.round(nPt.y), Math.round(w), Math.round(h));
+    drawImgResampled(g, im, Math.round(p.x - w / 2), Math.round(nPt.y), Math.round(w), Math.round(h));
+  }
+
+  const PROP_WEIGHTS = ['rock1','rock1','rock2','rock2','tree1','tree1','tree2','ruin1','ruin2'];
+
+  function buildProps(cols, rows, land, rocks) {
+    setGrid(cols, rows);
+    const props = [];
+    for (let r = 0; r < rows; r += 2) {
+      for (let col = 0; col < cols; col += 2) {
+        const subs = [[col, r], [col + 1, r], [col, r + 1], [col + 1, r + 1]]
+          .filter(([x, y]) => x < cols && y < rows && land[y][x] && rocks[y][x]);
+        if (subs.length < 2) continue;
+        const pk = PROP_WEIGHTS[Math.floor(hash(col * 7 + 11, r * 13 + 3) * PROP_WEIGHTS.length)];
+        const p = gridToIso(col + 1, r + 1), sPt = gridToIso(col + 2, r + 2);
+        props.push({ col, r, pk, subs, ix: p.x, iy: p.y, sy: sPt.y });
+      }
+    }
+    return props;
+  }
+
+  function drawProp(g, pr) {
+    if (hasImg(pr.pk)) {
+      const im = IMG[pr.pk];
+      const w = 2 * ISO_W * 1.12, h = w * (im.naturalHeight / im.naturalWidth);
+      drawImgResampled(g, im, pr.ix - w / 2, pr.sy - h + 3, w, h);
+    } else {
+      for (const [rx, ry] of pr.subs) {
+        const h = hash(rx, ry), p = gridToIso(rx + 0.5, ry + 0.5), z = 8 + Math.floor(h * 7);
+        drawIsoBox(g, rx + 0.06, ry + 0.06, 0.88, 0.88, z, '#4c6a6b', '#2d3f4f', '#3b5163', '#1d2936');
+        g.fillStyle = '#4d8262'; g.fillRect(Math.round(p.x - 5), Math.round(p.y - z - 2), 10, 3);
+      }
+    }
   }
 
   function paintTerrainInto(t) {
-    const { c, cols, rows, land, rocks, water, veins } = t;
+    const { c, cols, rows, land, rocks, water, veins, liveProps } = t;
     setGrid(cols, rows);
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
@@ -136,7 +178,7 @@ window.ART = (() => {
     const grassPool = ['grass1','grass1','grass2','grass3','grass4'].filter(hasImg);
     const roadPool = ['road1','road1','road2'].filter(hasImg);
     const waterPool = ['water1','water1','water2'].filter(hasImg);
-    const propPool = ['rock1','rock1','rock2','rock2','tree1','tree1','tree2','ruin1','ruin2'].filter(hasImg);
+    const propPool = PROP_WEIGHTS.filter(hasImg);
 
     for (let r = 0; r < rows; r += 2) {
       for (let col = 0; col < cols; col += 2) {
@@ -196,12 +238,15 @@ window.ART = (() => {
         const rockSubs = [[col, r], [col + 1, r], [col, r + 1], [col + 1, r + 1]].filter(([x, y]) => hasR(x, y));
         if (!rockSubs.length) continue;
 
-        if (propPool.length && rockSubs.length >= 2) {
+        if (liveProps) {
+          // Ground ridge tint for minimap & base grounding under live high-res props
+          for (const [rx, ry] of rockSubs) drawIsoPoly(g, rx, ry, 1, 1, 'rgba(35,55,58,0.65)', null);
+        } else if (propPool.length && rockSubs.length >= 2) {
           const pk = propPool[Math.floor(hash(col * 7 + 11, r * 13 + 3) * propPool.length)];
           const im = IMG[pk];
           const p = gridToIso(col + 1, r + 1), sPt = gridToIso(col + 2, r + 2);
           const w = 2 * ISO_W * 1.12, h = w * (im.naturalHeight / im.naturalWidth);
-          g.drawImage(im, Math.round(p.x - w / 2), Math.round(sPt.y - h + 3), Math.round(w), Math.round(h));
+          drawImgResampled(g, im, Math.round(p.x - w / 2), Math.round(sPt.y - h + 3), Math.round(w), Math.round(h));
         } else {
           for (const [rx, ry] of rockSubs) {
             const h = hash(rx, ry), p = gridToIso(rx + 0.5, ry + 0.5);
@@ -220,12 +265,12 @@ window.ART = (() => {
     }
   }
 
-  function buildTerrain(cols, rows, land, rocks, water, veins) {
+  function buildTerrain(cols, rows, land, rocks, water, veins, liveProps = false) {
     setGrid(cols, rows);
     const c = document.createElement('canvas');
     c.width = (cols + rows) * (ISO_W / 2);
     c.height = (cols + rows) * (ISO_H / 2) + OY + 40;
-    lastTerrain = { c, cols, rows, land, rocks, water, veins };
+    lastTerrain = { c, cols, rows, land, rocks, water, veins, liveProps };
     paintTerrainInto(lastTerrain);
     return c;
   }
@@ -242,7 +287,7 @@ window.ART = (() => {
     if (hasImg('maptower')) {
       const im = IMG.maptower, sPt = gridToIso(mt.gx + mt.w, mt.gy + mt.h);
       const w = (mt.w + mt.h) * (ISO_W / 2) * 1.04, h = w * (im.naturalHeight / im.naturalWidth);
-      g.drawImage(im, Math.round(p.x - w / 2), Math.round(sPt.y - h + 2), Math.round(w), Math.round(h));
+      drawImgResampled(g, im, p.x - w / 2, sPt.y - h + 2, w, h);
       return;
     }
     drawIsoBox(g, mt.gx + 0.7, mt.gy + 0.7, mt.w - 1.4, mt.h - 1.4, 48, '#647d99', '#314257', '#445973', '#1d2836');
@@ -258,7 +303,7 @@ window.ART = (() => {
     if (hasImg('chest')) {
       const im = IMG.chest, scale = 28 / im.naturalHeight;
       const w = im.naturalWidth * scale, h = im.naturalHeight * scale;
-      g.drawImage(im, Math.round(p.x - w / 2), Math.round(p.y - h + 4 + bob), Math.round(w), Math.round(h));
+      drawImgResampled(g, im, p.x - w / 2, p.y - h + 4 + bob, w, h);
       return;
     }
     g.fillStyle = '#78350f'; g.fillRect(Math.round(p.x - 9), Math.round(p.y - 12 + bob), 18, 12);
@@ -275,7 +320,7 @@ window.ART = (() => {
     if (hasImg(spriteKey)) {
       const im = IMG[spriteKey], sPt = gridToIso(b.gx + b.w, b.gy + b.h);
       const imgW = (b.w + b.h) * (ISO_W / 2) * 1.04, imgH = imgW * (im.naturalHeight / im.naturalWidth);
-      g.drawImage(im, Math.round(p.x - imgW / 2), Math.round(sPt.y - imgH + 2), Math.round(imgW), Math.round(imgH));
+      drawImgResampled(g, im, p.x - imgW / 2, sPt.y - imgH + 2, imgW, imgH);
       return;
     }
 
@@ -445,7 +490,6 @@ window.ART = (() => {
       g.fillStyle = '#78350f'; g.fillRect(5, -12, 2, 16);
       g.fillStyle = '#67e8f9'; g.fillRect(4, -14, 4, 4);
     } else {
-      // Generic fallback for any new unit added in units.csv without a PNG yet
       const s = Math.max(1, (def.sz || 22) / 22);
       g.scale(s, s);
       g.fillStyle = '#1e293b'; g.fillRect(-5, -4, 10, 11);
@@ -473,7 +517,7 @@ window.ART = (() => {
     if (hasImg(key)) {
       const im = IMG[key], s = Math.min((W - 14) / im.naturalWidth, (H - 8) / im.naturalHeight);
       const w = im.naturalWidth * s, h = im.naturalHeight * s;
-      g.drawImage(im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h));
+      drawImgResampled(g, im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h));
       return;
     }
 
@@ -509,5 +553,5 @@ window.ART = (() => {
     }
   }
 
-  return { ISO_W, ISO_H, setGrid, setLocalOwner, registerSprites, gridToIso, isoToGrid, buildTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
+  return { ISO_W, ISO_H, setGrid, setLocalOwner, registerSprites, gridToIso, isoToGrid, buildProps, drawProp, buildTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
 })();

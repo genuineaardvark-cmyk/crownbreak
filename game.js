@@ -1,4 +1,4 @@
-// game.js — CSV-Driven Card & Unit Pool, Airships, WASD + Alt Selection, Overhealth, Workers, Wildlife & PvP
+// game.js — Live Terrain Props, CSV-Driven Card & Unit Pool, Airships, WASD + Alt Selection & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -299,6 +299,7 @@
 
     state = {
       time: 0, over: false, diff, land, rocks, water,
+      terrainProps: ART.buildProps(COLS, ROWS, land, rocks),
       gold: { 1: 75, 2: pvpMode ? 75 : prof.startGold },
       income: { 1: 0.6, 2: pvpMode ? 0.6 : prof.baseInc },
       towerBonus: { 1: 0, 2: 0 },
@@ -334,7 +335,7 @@
       if (UNITS.dryad) for (let i = 0; i < 4; i++) spawnWildlife('dryad');
     }
 
-    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins);
+    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins, true);
     const wrap = document.getElementById('wrap');
     cvs.width = wrap.clientWidth || 1200; cvs.height = wrap.clientHeight || 600;
     cam.zoom = 1.85;
@@ -1199,7 +1200,8 @@
   function draw() {
     const wrap = document.getElementById('wrap');
     if (cvs.width !== wrap.clientWidth || cvs.height !== wrap.clientHeight) { cvs.width = wrap.clientWidth; cvs.height = wrap.clientHeight; clampCam(); }
-    if (window.SFX) { const vw = cvs.width/cam.zoom, vh = cvs.height/cam.zoom; SFX.setCamera(cam.x + vw/2, cam.y + vh/2, vw, vh); }
+    const vw = cvs.width / cam.zoom, vh = cvs.height / cam.zoom;
+    if (window.SFX) SFX.setCamera(cam.x + vw/2, cam.y + vh/2, vw, vh);
 
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#091116'; ctx.fillRect(0, 0, cvs.width, cvs.height);
@@ -1227,14 +1229,29 @@
       }
     }
 
+    const visProps = [];
+    if (state.terrainProps) {
+      const x0 = cam.x - 95, x1 = cam.x + vw + 95, y0 = cam.y - 60, y1 = cam.y + vh + 120;
+      for (const pr of state.terrainProps) {
+        if (pr.ix >= x0 && pr.ix <= x1 && pr.iy >= y0 && pr.iy <= y1) {
+          visProps.push({ kind:'pr', x1:pr.col, y1:pr.r, x2:pr.col+2, y2:pr.r+2, cx:pr.col+1, cy:pr.r+1, obj:pr });
+        }
+      }
+    }
+
     const items = [
+      ...visProps,
       ...state.mapTowers.map(mt => ({ kind:'mt', x1:mt.gx, y1:mt.gy, x2:mt.gx+mt.w, y2:mt.gy+mt.h, cx:mt.gx+mt.w/2, cy:mt.gy+mt.h/2, obj:mt })),
       ...state.chests.map(ch => { const gx = ch.x/TILE, gy = ch.y/TILE; return { kind:'ch', x1:gx, y1:gy, x2:gx, y2:gy, cx:gx, cy:gy, obj:ch }; }),
       ...state.buildings.map(b => ({ kind:'b', x1:b.gx, y1:b.gy, x2:b.gx+b.w, y2:b.gy+b.h, cx:b.gx+b.w/2, cy:b.gy+b.h/2, obj:b })),
-      ...state.units.map(u => { const gx = u.x/TILE, gy = u.y/TILE; return { kind:'u', x1:gx, y1:gy, x2:gx, y2:gy, cx:gx, cy:gy, obj:u }; })
+      ...state.units.map(u => {
+        const gx = u.x/TILE, gy = u.y/TILE, fly = UNITS[u.unitId]?.flying ? 1.5 : 0;
+        return { kind:'u', x1:gx, y1:gy, x2:gx, y2:gy, cx:gx+fly, cy:gy+fly, obj:u };
+      })
     ];
     for (const it of isoSort(items)) {
-      if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj);
+      if (it.kind === 'pr') ART.drawProp(ctx, it.obj);
+      else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj);
       else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE);
       else if (it.kind === 'b') {
         const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c);
