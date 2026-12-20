@@ -827,7 +827,32 @@
     }
     if (playSfx) sfxAt(cls === 'siege' || cls === 'titan' ? 'boom' : 'hit', t.x, t.y);
   }
-function aiTryPlayCard(cardId, prof) {
+function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
+    if (def.flying) return;
+    const gx0 = Math.floor(u.x / TILE), gy0 = Math.floor(u.y / TILE);
+    if (isBlocked(gx0, gy0)) {
+      const pgx = Math.floor(prevX / TILE), pgy = Math.floor(prevY / TILE);
+      if (!isBlocked(gx0, pgy)) u.y = prevY;
+      else if (!isBlocked(pgx, gy0)) u.x = prevX;
+      else if (!isBlocked(pgx, pgy)) { u.x = prevX; u.y = prevY; }
+      else {
+        const open = findOpenSpot(u.x, u.y);
+        if (open) { u.x = open.x; u.y = open.y; }
+      }
+    }
+    const gx = Math.floor(u.x / TILE), gy = Math.floor(u.y / TILE);
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const rx = gx + ox, ry = gy + oy;
+      if (isBlocked(rx, ry)) {
+        const cx = Math.max(rx * TILE, Math.min(u.x, (rx + 1) * TILE));
+        const cy = Math.max(ry * TILE, Math.min(u.y, (ry + 1) * TILE));
+        const dx = u.x - cx, dy = u.y - cy, d = Math.hypot(dx, dy);
+        if (d < def.r && d > 0.001) { u.x += (dx / d) * (def.r - d); u.y += (dy / d) * (def.r - d); }
+      }
+    }
+  }
+
+  function aiTryPlayCard(cardId, prof) {
     const c = CARDS[cardId], aiB = state.buildings.filter(b => b.owner === 2);
     if (!c || !aiB.length) return false;
     const minX = Math.round(COLS * prof.minXFrac);
@@ -1088,6 +1113,7 @@ function aiTryPlayCard(cardId, prof) {
 
     for (const u of state.units) {
       const def = UNITS[u.unitId]; if (!def) continue;
+      const prevX = u.x, prevY = u.y;
       const myBns = bns[u.owner] || { move:1, atkSpd:1, range:1, regen:0 };
       if (myBns.regen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + myBns.regen * dt);
       if (u.bannerTimer > 0) u.bannerTimer -= dt;
@@ -1130,6 +1156,7 @@ function aiTryPlayCard(cardId, prof) {
             const dx = u.wanderX - u.x, dy = u.wanderY - u.y, d = Math.hypot(dx, dy);
             if (d > 8) { u.x += (dx/d)*moveSpd*0.4*dt; u.y += (dy/d)*moveSpd*0.4*dt; u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*6; }
           }
+          clampGroundUnit(u, def, prevX, prevY); u._px = u.x; u._py = u.y;
           continue;
         }
         let wTgt = u.aggroId ? state.units.find(e => e.id === u.aggroId) : null;
@@ -1150,9 +1177,11 @@ function aiTryPlayCard(cardId, prof) {
           const dx = u.wanderX - u.x, dy = u.wanderY - u.y, d = Math.hypot(dx, dy);
           if (d > 8) { u.x += (dx/d)*moveSpd*0.45*dt; u.y += (dy/d)*moveSpd*0.45*dt; u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*6; }
         }
+        clampGroundUnit(u, def, prevX, prevY); u._px = u.x; u._py = u.y;
         continue;
       }
 
+      let bsBusy = false;
       if (u.unitId === 'blacksmith') {
         const anchorB = u.order?.type === 'patrol' ? state.buildings.find(b => b.id === u.order.bldgId) : null;
         const centerX = anchorB ? anchorB.x : u.x, centerY = anchorB ? anchorB.y : u.y;
@@ -1168,147 +1197,157 @@ function aiTryPlayCard(cardId, prof) {
             } else {
               const dx = need.x - u.x, dy = need.y - u.y;
               u.x += (dx/dist)*moveSpd*dt; u.y += (dy/dist)*moveSpd*dt; u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*9;
-              continue;
+              bsBusy = true;
             }
           }
         }
       }
 
-      let tgt = null, isB = false, patrolGoal = null;
-      if (u.order && u.order.type === 'move') {
-        const dx = u.order.x - u.x, dy = u.order.y - u.y, d = Math.hypot(dx, dy);
-        if (d < 12) { u.order = null; u.wanderX = u.x; u.wanderY = u.y; }
-        else { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>1) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*(u.inWater?6:11); continue; }
-      } else if (u.order && u.order.type === 'attack') {
-        const f = state.units.find(e => e.id === u.order.id) || state.buildings.find(e => e.id === u.order.id);
-        if (!f) u.order = null; else { tgt = f; isB = !!f.cardId; }
-      } else if (u.order && u.order.type === 'patrol') {
-        const pb = state.buildings.find(b => b.id === u.order.bldgId);
-        if (!pb) u.order = null;
-        else {
-          const pRad = (Math.max(pb.w, pb.h) * 0.5 + 2.4) * TILE;
-          if (u.unitId !== 'blacksmith') {
-            let best = 240;
-            for (const e of state.units) if (e.owner !== u.owner && e.owner !== 3) {
-              const du = Math.hypot(e.x-u.x, e.y-u.y), db = Math.hypot(e.x-pb.x, e.y-pb.y);
-              if (db <= 320 && (du < best || db < 220)) { best = Math.min(best, du); tgt = e; isB = false; }
+      if (!bsBusy) {
+        let tgt = null, isB = false, patrolGoal = null, movedByOrder = false;
+        if (u.order && u.order.type === 'move') {
+          const dx = u.order.x - u.x, dy = u.order.y - u.y, d = Math.hypot(dx, dy);
+          if (d < 12) { u.order = null; u.stallT = 0; u.wanderX = u.x; u.wanderY = u.y; }
+          else {
+            u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt;
+            if (Math.abs(dx-dy)>1) u.facing=(dx-dy)>=0?1:-1;
+            u.walkPhase += dt*(u.inWater?6:11);
+            clampGroundUnit(u, def, prevX, prevY);
+            if (!def.flying && Math.hypot(u.x - prevX, u.y - prevY) < moveSpd * dt * 0.15) {
+              u.stallT = (u.stallT || 0) + dt;
+              if (u.stallT > 0.35) { u.order = null; u.stallT = 0; }
+            } else u.stallT = 0;
+            movedByOrder = true;
+          }
+        } else if (u.order && u.order.type === 'attack') {
+          const f = state.units.find(e => e.id === u.order.id) || state.buildings.find(e => e.id === u.order.id);
+          if (!f) u.order = null; else { tgt = f; isB = !!f.cardId; }
+        } else if (u.order && u.order.type === 'patrol') {
+          const pb = state.buildings.find(b => b.id === u.order.bldgId);
+          if (!pb) u.order = null;
+          else {
+            const pRad = (Math.max(pb.w, pb.h) * 0.5 + 2.4) * TILE;
+            if (u.unitId !== 'blacksmith') {
+              let best = 240;
+              for (const e of state.units) if (e.owner !== u.owner && e.owner !== 3) {
+                const du = Math.hypot(e.x-u.x, e.y-u.y), db = Math.hypot(e.x-pb.x, e.y-pb.y);
+                if (db <= 320 && (du < best || db < 220)) { best = Math.min(best, du); tgt = e; isB = false; }
+              }
+            }
+            if (!tgt) {
+              const gx = pb.x + Math.cos(u.order.angle)*pRad, gy = pb.y + Math.sin(u.order.angle)*pRad;
+              if (!def.flying && isBlocked(Math.floor(gx/TILE), Math.floor(gy/TILE))) u.order.angle += dt*3.5;
+              else if (Math.hypot(gx-u.x, gy-u.y) < 42) u.order.angle += dt*(moveSpd/pRad);
+              patrolGoal = { x: Math.max(TILE*2, Math.min(WW-TILE*2, pb.x+Math.cos(u.order.angle)*pRad)), y: Math.max(TILE*2, Math.min(WH-TILE*2, pb.y+Math.sin(u.order.angle)*pRad)) };
+            }
+          }
+        }
+
+        if (!movedByOrder && !tgt && !patrolGoal && u.unitId !== 'blacksmith') {
+          const scanR = u.unitId === 'farmer' ? 95 : (state.peaceful[u.owner] ? 150 : 240);
+          if (u.unitId !== 'farmer') {
+            let wallBest = Infinity;
+            for (const b of state.buildings) {
+              const sd = getStructDef(b.cardId);
+              const tr = sd?.tauntRadius || (b.cardId === 'wall' ? 135 : 0);
+              if (b.owner !== u.owner && tr > 0) {
+                const d = Math.hypot(b.x-u.x, b.y-u.y);
+                if (d <= tr && d < wallBest) { wallBest = d; tgt = b; isB = true; }
+              }
             }
           }
           if (!tgt) {
-            const gx = pb.x + Math.cos(u.order.angle)*pRad, gy = pb.y + Math.sin(u.order.angle)*pRad;
-            if (!def.flying && isBlocked(Math.floor(gx/TILE), Math.floor(gy/TILE))) u.order.angle += dt*3.5;
-            else if (Math.hypot(gx-u.x, gy-u.y) < 42) u.order.angle += dt*(moveSpd/pRad);
-            patrolGoal = { x: Math.max(TILE*4, Math.min(WW-TILE*4, pb.x+Math.cos(u.order.angle)*pRad)), y: Math.max(TILE*4, Math.min(WH-TILE*4, pb.y+Math.sin(u.order.angle)*pRad)) };
+            let best = scanR;
+            for (const e of state.units) if (e.owner !== u.owner && e.owner !== 3) { const d = Math.hypot(e.x-u.x, e.y-u.y); if (d < best) { best=d; tgt=e; isB=false; } }
+          }
+          if (!tgt && u.unitId !== 'farmer' && !state.peaceful[u.owner]) {
+            let bb = 195;
+            for (const b of state.buildings) if (b.owner !== u.owner) { const d = Math.hypot(b.x-u.x, b.y-u.y); if (d < bb) { bb=d; tgt=b; isB=true; } }
           }
         }
-      }
 
-      if (!tgt && !patrolGoal && u.unitId !== 'blacksmith') {
-        const scanR = u.unitId === 'farmer' ? 95 : (state.peaceful[u.owner] ? 150 : 240);
-        if (u.unitId !== 'farmer') {
-          let wallBest = Infinity;
-          for (const b of state.buildings) {
-            const sd = getStructDef(b.cardId);
-            const tr = sd?.tauntRadius || (b.cardId === 'wall' ? 135 : 0);
-            if (b.owner !== u.owner && tr > 0) {
-              const d = Math.hypot(b.x-u.x, b.y-u.y);
-              if (d <= tr && d < wallBest) { wallBest = d; tgt = b; isB = true; }
+        if (!movedByOrder) {
+          if (tgt) {
+            const dx = tgt.x - u.x, dy = tgt.y - u.y, dist = Math.hypot(dx, dy);
+            if (Math.abs(dx-dy) > 1) u.facing = (dx-dy)>=0?1:-1;
+            const pad = isB ? (Math.max(tgt.w, tgt.h)*TILE*0.45) : (UNITS[tgt.unitId]?.r || 9);
+            const effRng = def.range * (def.range > 40 ? myBns.range : 1);
+            if (dist <= effRng + pad) {
+              if (u.atkCd <= 0) {
+                u.atkCd = def.cd; const dmg = u.dmg * (u.bannerTimer>0?1.45:1.0);
+                if (def.range > 40) {
+                  sfxAt(def.splash ? 'boom' : 'bow', u.x, u.y);
+                  state.projectiles.push({
+                    owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB,
+                    spd:def.splash?245:350, dmg, cls:def.cls, ap:def.ap, splash:def.splash,
+                    color: u.unitId==='wyvern' ? '#fb923c' : (u.unitId==='airship' ? '#f5c451' : (u.owner===1?'#67e8f9':'#fda4af')),
+                    attUnit:u
+                  });
+                } else if (def.splash > 0) {
+                  addRing(tgt.x, tgt.y, def.splash/TILE, '#fb923c'); sfxAt('boom', tgt.x, tgt.y);
+                  for (const e of state.units) if (e.owner!==u.owner && e.owner!==3 && Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) applyDmg(e,dmg,def.cls,def.ap,false,u.owner,false,u);
+                  for (const b of state.buildings) if (b.owner!==u.owner && Math.hypot(b.x-tgt.x,b.y-tgt.y)<=def.splash) applyDmg(b,dmg,def.cls,def.ap,true,u.owner,false,u);
+                } else applyDmg(tgt, dmg, def.cls, def.ap, isB, u.owner, true, u);
+              }
+            } else { u.x += (dx/dist)*moveSpd*dt; u.y += (dy/dist)*moveSpd*dt; u.walkPhase += dt*(u.inWater?6:11); }
+          } else if (patrolGoal) {
+            const dx = patrolGoal.x - u.x, dy = patrolGoal.y - u.y, d = Math.hypot(dx, dy);
+            if (d > 4) { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*(u.inWater?6:11); }
+          } else if (u.unitId === 'farmer' || u.unitId === 'blacksmith' || state.peaceful[u.owner]) {
+            const ax = (u.unitId === 'farmer' || u.unitId === 'blacksmith') ? u.homeX : u.wanderX;
+            const ay = (u.unitId === 'farmer' || u.unitId === 'blacksmith') ? u.homeY : u.wanderY;
+            if ((u.wanderTimer -= dt) <= 0) {
+              u.wanderTimer = 2 + Math.random()*3;
+              const rSpan = u.unitId === 'farmer' ? 95 : 70;
+              u.wanderX = ax + (Math.random()-0.5)*rSpan; u.wanderY = ay + (Math.random()-0.5)*rSpan;
+            }
+            const dx = u.wanderX - u.x, dy = u.wanderY - u.y, d = Math.hypot(dx, dy);
+            if (d > 8) { u.x += (dx/d)*moveSpd*0.55*dt; u.y += (dy/d)*moveSpd*0.55*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*6; }
+          } else if (def.flying) {
+            let bestB = null, bestBD = Infinity;
+            for (const b of state.buildings) if (b.owner !== u.owner) {
+              const d = Math.hypot(b.x - u.x, b.y - u.y);
+              if (d < bestBD) { bestBD = d; bestB = b; }
+            }
+            if (bestB) {
+              const dx = bestB.x - u.x, dy = bestB.y - u.y, d = Math.hypot(dx, dy);
+              if (d > 1) { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*11; }
+            }
+          } else {
+            const fg = flow[u.owner], gx = Math.max(0, Math.min(COLS-1, ugx)), gy = Math.max(0, Math.min(ROWS-1, ugy));
+            const curD = fg ? fg[gy*COLS+gx] : -1;
+            if (curD > 0) {
+              let bestD = curD, bx = gx, by = gy;
+              for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+                const nx = gx+dx, ny = gy+dy;
+                if (nx>=0 && nx<COLS && ny>=0 && ny<ROWS && state.land[ny][nx] && !state.rocks[ny][nx]) {
+                  const nd = fg[ny*COLS+nx];
+                  if (nd >= 0 && nd < bestD && !(dx && dy && (state.rocks[gy][nx]||state.rocks[ny][gx]))) { bestD=nd; bx=nx; by=ny; }
+                }
+              }
+              const tx = (bx+0.5)*TILE, ty = (by+0.5)*TILE;
+              const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
+              if (d > 1) { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*(u.inWater?6:11); }
+              u.wanderX = u.x; u.wanderY = u.y;
             }
           }
         }
-        if (!tgt) {
-          let best = scanR;
-          for (const e of state.units) if (e.owner !== u.owner && e.owner !== 3) { const d = Math.hypot(e.x-u.x, e.y-u.y); if (d < best) { best=d; tgt=e; isB=false; } }
-        }
-        if (!tgt && u.unitId !== 'farmer' && !state.peaceful[u.owner]) {
-          let bb = 195;
-          for (const b of state.buildings) if (b.owner !== u.owner) { const d = Math.hypot(b.x-u.x, b.y-u.y); if (d < bb) { bb=d; tgt=b; isB=true; } }
-        }
       }
 
-      if (tgt) {
-        const dx = tgt.x - u.x, dy = tgt.y - u.y, dist = Math.hypot(dx, dy);
-        if (Math.abs(dx-dy) > 1) u.facing = (dx-dy)>=0?1:-1;
-        const pad = isB ? (Math.max(tgt.w, tgt.h)*TILE*0.45) : (UNITS[tgt.unitId]?.r || 9);
-        const effRng = def.range * (def.range > 40 ? myBns.range : 1);
-        if (dist <= effRng + pad) {
-          if (u.atkCd <= 0) {
-            u.atkCd = def.cd; const dmg = u.dmg * (u.bannerTimer>0?1.45:1.0);
-            if (def.range > 40) {
-              sfxAt(def.splash ? 'boom' : 'bow', u.x, u.y);
-              state.projectiles.push({
-                owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB,
-                spd:def.splash?245:350, dmg, cls:def.cls, ap:def.ap, splash:def.splash,
-                color: u.unitId==='wyvern' ? '#fb923c' : (u.unitId==='airship' ? '#f5c451' : (u.owner===1?'#67e8f9':'#fda4af')),
-                attUnit:u
-              });
-            } else if (def.splash > 0) {
-              addRing(tgt.x, tgt.y, def.splash/TILE, '#fb923c'); sfxAt('boom', tgt.x, tgt.y);
-              for (const e of state.units) if (e.owner!==u.owner && e.owner!==3 && Math.hypot(e.x-tgt.x,e.y-tgt.y)<=def.splash) applyDmg(e,dmg,def.cls,def.ap,false,u.owner,false,u);
-              for (const b of state.buildings) if (b.owner!==u.owner && Math.hypot(b.x-tgt.x,b.y-tgt.y)<=def.splash) applyDmg(b,dmg,def.cls,def.ap,true,u.owner,false,u);
-            } else applyDmg(tgt, dmg, def.cls, def.ap, isB, u.owner, true, u);
-          }
-        } else { u.x += (dx/dist)*moveSpd*dt; u.y += (dy/dist)*moveSpd*dt; u.walkPhase += dt*(u.inWater?6:11); }
-      } else if (patrolGoal) {
-        const dx = patrolGoal.x - u.x, dy = patrolGoal.y - u.y, d = Math.hypot(dx, dy);
-        if (d > 4) { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*(u.inWater?6:11); }
-      } else if (u.unitId === 'farmer' || u.unitId === 'blacksmith' || state.peaceful[u.owner]) {
-        const ax = (u.unitId === 'farmer' || u.unitId === 'blacksmith') ? u.homeX : u.wanderX;
-        const ay = (u.unitId === 'farmer' || u.unitId === 'blacksmith') ? u.homeY : u.wanderY;
-        if ((u.wanderTimer -= dt) <= 0) {
-          u.wanderTimer = 2 + Math.random()*3;
-          const rSpan = u.unitId === 'farmer' ? 95 : 70;
-          u.wanderX = ax + (Math.random()-0.5)*rSpan; u.wanderY = ay + (Math.random()-0.5)*rSpan;
-        }
-        const dx = u.wanderX - u.x, dy = u.wanderY - u.y, d = Math.hypot(dx, dy);
-        if (d > 8) { u.x += (dx/d)*moveSpd*0.55*dt; u.y += (dy/d)*moveSpd*0.55*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*6; }
-      } else {
-        const fg = flow[u.owner], gx = Math.max(0, Math.min(COLS-1, ugx)), gy = Math.max(0, Math.min(ROWS-1, ugy));
-        let tx = u.owner === 1 ? WW - TILE*75 : TILE*75, ty = u.y;
-        const curD = fg ? fg[gy*COLS+gx] : -1;
-        if (def.flying) {
-          let bestB = null, bestBD = Infinity;
-          for (const b of state.buildings) if (b.owner !== u.owner) {
-            const d = Math.hypot(b.x - u.x, b.y - u.y);
-            if (d < bestBD) { bestBD = d; bestB = b; }
-          }
-          if (bestB) { tx = bestB.x; ty = bestB.y; }
-        } else if (curD > 0) {
-          let bestD = curD, bx = gx, by = gy;
-          for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
-            const nx = gx+dx, ny = gy+dy;
-            if (nx>=0 && nx<COLS && ny>=0 && ny<ROWS && state.land[ny][nx] && !state.rocks[ny][nx]) {
-              const nd = fg[ny*COLS+nx];
-              if (nd >= 0 && nd < bestD && !(dx && dy && (state.rocks[gy][nx]||state.rocks[ny][gx]))) { bestD=nd; bx=nx; by=ny; }
-            }
-          }
-          tx = (bx+0.5)*TILE; ty = (by+0.5)*TILE;
-        }
-        const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy);
-        if (d > 1) { u.x += (dx/d)*moveSpd*dt; u.y += (dy/d)*moveSpd*dt; if (Math.abs(dx-dy)>0.5) u.facing=(dx-dy)>=0?1:-1; u.walkPhase += dt*(u.inWater?6:11); }
-        u.wanderX = u.x; u.wanderY = u.y;
-      }
-
-      if (!def.flying) {
-        const gx = Math.floor(u.x/TILE), gy = Math.floor(u.y/TILE);
-        for (let oy=-1;oy<=1;oy++) for (let ox=-1;ox<=1;ox++) {
-          const rx = gx+ox, ry = gy+oy;
-          if (isBlocked(rx, ry)) {
-            const cx = Math.max(rx*TILE, Math.min(u.x, (rx+1)*TILE)), cy = Math.max(ry*TILE, Math.min(u.y, (ry+1)*TILE));
-            const dx = u.x-cx, dy = u.y-cy, d = Math.hypot(dx, dy);
-            if (d < def.r && d > 0.001) { u.x += (dx/d)*(def.r-d); u.y += (dy/d)*(def.r-d); }
-          }
-        }
-      }
+      clampGroundUnit(u, def, prevX, prevY);
+      u._px = u.x; u._py = u.y;
     }
 
     for (let i = 0; i < state.units.length; i++) {
-      const a = state.units[i], rA = UNITS[a.unitId]?.r || 9;
+      const a = state.units[i], defA = UNITS[a.unitId] || { r:9 };
       for (let j = i+1; j < state.units.length; j++) {
-        const b = state.units[j], dx = b.x-a.x, dy = b.y-a.y, d2 = dx*dx+dy*dy, m = rA + (UNITS[b.unitId]?.r || 9) + 1;
+        const b = state.units[j], defB = UNITS[b.unitId] || { r:9 };
+        if (!!defA.flying !== !!defB.flying) continue;
+        const dx = b.x-a.x, dy = b.y-a.y, d2 = dx*dx+dy*dy, m = defA.r + defB.r + 1;
         if (d2 > 0 && d2 < m*m) { const d = Math.sqrt(d2), p = (m-d)*0.35, nx = dx/d, ny = dy/d; a.x -= nx*p; a.y -= ny*p; b.x += nx*p; b.y += ny*p; }
       }
-      a.x = Math.max(TILE*5, Math.min(WW - TILE*5, a.x)); a.y = Math.max(TILE*5, Math.min(WH - TILE*5, a.y));
+      clampGroundUnit(a, defA, a._px ?? a.x, a._py ?? a.y);
+      a.x = Math.max(TILE, Math.min(WW - TILE, a.x)); a.y = Math.max(TILE, Math.min(WH - TILE, a.y));
     }
 
     for (let i = state.projectiles.length - 1; i >= 0; i--) {
