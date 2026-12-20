@@ -1,4 +1,4 @@
-// game.js — Live Terrain Props, CSV-Driven Card & Unit Pool, Airships, WASD + Alt Selection & PvP
+// game.js — 2x Chunked Terrain, Mipmapped Props, CSV Pool, Airships, WASD + Alt & PvP
 (() => {
   const COLS = 370, ROWS = 244, TILE = 20, WW = COLS * TILE, WH = ROWS * TILE;
   const SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
@@ -46,7 +46,7 @@
     hard:   { startGold:95, baseInc:0.75, econMult:1.15, drawInt:3.8, playInt:1.3, shopInt:3.5, startTower:true,  minX:120 }
   };
 
-  let state, terrainCvs, cam = { x:0, y:0, zoom:1.85 }, speedMult = 1, paused = false;
+  let state, terrainCvs, worldSz = { w:0, h:0 }, cam = { x:0, y:0, zoom:1.85 }, speedMult = 1, paused = false;
   let pvpMode = null, myId = 1, opId = 2, netEvents = [], snapTimer = 0, chestAutoTimer = 0;
   let rematch = { me:false, op:false }, pingT = 0;
   let keys = {}, dragCard = null, rightDrag = null, miniDrag = false, shopOpen = false, chestOpen = false;
@@ -220,10 +220,10 @@
   }
 
   function clampCam() {
-    if (!terrainCvs) return;
+    if (!worldSz.w) return;
     const vw = cvs.width / cam.zoom, vh = cvs.height / cam.zoom;
-    cam.x = Math.max(-120, Math.min(Math.max(0, terrainCvs.width - vw + 120), cam.x));
-    cam.y = Math.max(-100, Math.min(Math.max(0, terrainCvs.height - vh + 100), cam.y));
+    cam.x = Math.max(-120, Math.min(Math.max(0, worldSz.w - vw + 120), cam.x));
+    cam.y = Math.max(-100, Math.min(Math.max(0, worldSz.h - vh + 100), cam.y));
   }
 
   function spawnChest(central = false) {
@@ -335,7 +335,8 @@
       if (UNITS.dryad) for (let i = 0; i < 4; i++) spawnWildlife('dryad');
     }
 
-    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins, true);
+    worldSz = ART.getWorldSize(COLS, ROWS);
+    terrainCvs = ART.buildTerrain(COLS, ROWS, land, rocks, water, state.veins);
     const wrap = document.getElementById('wrap');
     cvs.width = wrap.clientWidth || 1200; cvs.height = wrap.clientHeight || 600;
     cam.zoom = 1.85;
@@ -1209,7 +1210,7 @@
     ctx.save();
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.x, -cam.y);
-    ctx.drawImage(terrainCvs, 0, 0);
+    ART.drawTerrain(ctx, cam.x, cam.y, vw, vh);
 
     if (dragCard && CARDS[dragCard.id] && mouse.gx >= 0 && mouse.gx < COLS && mouse.gy >= 0 && mouse.gy < ROWS) {
       const c = CARDS[dragCard.id];
@@ -1250,11 +1251,11 @@
       })
     ];
     for (const it of isoSort(items)) {
-      if (it.kind === 'pr') ART.drawProp(ctx, it.obj);
-      else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj);
-      else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE);
+      if (it.kind === 'pr') ART.drawProp(ctx, it.obj, cam.zoom);
+      else if (it.kind === 'mt') ART.drawMapTower(ctx, it.obj, cam.zoom);
+      else if (it.kind === 'ch') ART.drawChest(ctx, it.obj, state.time, TILE, cam.zoom);
       else if (it.kind === 'b') {
-        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c);
+        const b = it.obj, c = CARDS[b.cardId]; ART.drawBuilding(ctx, b, c, cam.zoom);
         const top = ART.gridToIso(b.gx + b.w/2, b.gy + b.h/2), zOff = b.w >= 5 ? 46 : (b.w >= 4 ? 36 : 28), bw = 34;
         if (b.lvl > 1) { ctx.fillStyle = '#0b1216'; ctx.fillRect(top.x+12, top.y-zOff-8, 18, 11); ctx.fillStyle = '#f5c451'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('L'+b.lvl, top.x+21, top.y-zOff+1); }
         ctx.fillStyle = '#090d14'; ctx.fillRect(top.x-bw/2, top.y-zOff-6, bw, 3);
@@ -1309,7 +1310,7 @@
     }
     ctx.restore();
 
-    const m = mmRect(), sx = m.w / terrainCvs.width, sy = m.h / terrainCvs.height;
+    const m = mmRect(), sx = m.w / worldSz.w, sy = m.h / worldSz.h;
     ctx.fillStyle = 'rgba(10,17,22,0.92)'; ctx.fillRect(m.x, m.y, m.w, m.h);
     ctx.strokeStyle = '#3d5663'; ctx.lineWidth = 1.5; ctx.strokeRect(m.x, m.y, m.w, m.h);
     ctx.drawImage(terrainCvs, m.x, m.y, m.w, m.h);
@@ -1401,8 +1402,8 @@
 
   function panToMinimap(sx, sy) {
     const m = mmRect();
-    cam.x = ((sx-m.x)/m.w)*terrainCvs.width - (cvs.width/cam.zoom)/2;
-    cam.y = ((sy-m.y)/m.h)*terrainCvs.height - (cvs.height/cam.zoom)/2;
+    cam.x = ((sx-m.x)/m.w)*worldSz.w - (cvs.width/cam.zoom)/2;
+    cam.y = ((sy-m.y)/m.h)*worldSz.h - (cvs.height/cam.zoom)/2;
     clampCam();
   }
 
@@ -1465,7 +1466,7 @@
     if (!state) return;
     e.preventDefault(); updateCoords(e);
     const ixB = mouse.ix, iyB = mouse.iy;
-    cam.zoom = Math.max(1.1, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    cam.zoom = Math.max(1.85, Math.min(3.8, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     cam.x = ixB - mouse.sx / cam.zoom; cam.y = iyB - mouse.sy / cam.zoom; clampCam();
   }, { passive: false });
 

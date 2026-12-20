@@ -1,4 +1,4 @@
-// art.js — Live High-Res Terrain Props, Downscale Smoothing, CSV Sprite Loader & Airships
+// art.js — 2x Chunked Terrain, Multi-Step Mipmapping, Live Props & Dynamic CSV Sprites
 window.ART = (() => {
   const ISO_W = 28, ISO_H = 14;
   let COLS = 370, ROWS = 244, OX = ROWS * (ISO_W / 2), OY = 70;
@@ -17,14 +17,17 @@ window.ART = (() => {
     'barrage','banner','repair','frost_nova','chronomancer','pot_of_greed'
   ];
 
-  const IMG = {}, MASK_CACHE = {};
+  const IMG = {}, MASK_CACHE = {}, MIP_CACHE = {};
+  const chunkCache = new Map();
+  const CHUNK_TILES = 20, CHUNK_SCALE = 2, CHUNK_PAD = 34, MAX_CHUNKS = 56;
   let lastTerrain = null, rebuildTimer = null;
 
   function scheduleRebuild() {
+    chunkCache.clear();
     if (!lastTerrain || rebuildTimer) return;
     rebuildTimer = setTimeout(() => {
       rebuildTimer = null;
-      if (lastTerrain) paintTerrainInto(lastTerrain);
+      if (lastTerrain) paintMinimap(lastTerrain);
     }, 60);
   }
 
@@ -70,7 +73,31 @@ window.ART = (() => {
     return c;
   }
 
+  function getMipSrc(key, im, targetPxW) {
+    if (!key || im.naturalWidth <= targetPxW * 2.1) return im;
+    let src = im, level = 0;
+    while (src.width > targetPxW * 2.1 && src.width >= 32 && level < 4) {
+      level++;
+      const ck = `${key}_m${level}`;
+      if (!MIP_CACHE[ck]) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(16, Math.round(src.width / 2));
+        c.height = Math.max(16, Math.round(src.height / 2));
+        const mg = c.getContext('2d');
+        mg.imageSmoothingEnabled = true;
+        mg.imageSmoothingQuality = 'high';
+        mg.drawImage(src, 0, 0, c.width, c.height);
+        MIP_CACHE[ck] = c;
+      }
+      src = MIP_CACHE[ck];
+    }
+    return src;
+  }
+
   function setGrid(cols, rows) { COLS = cols; ROWS = rows; OX = rows * (ISO_W / 2); OY = 70; }
+  function getWorldSize(cols, rows) {
+    return { w: (cols + rows) * (ISO_W / 2), h: (cols + rows) * (ISO_H / 2) + OY + 40 };
+  }
   function gridToIso(gx, gy) { return { x: OX + (gx - gy) * (ISO_W / 2), y: OY + (gx + gy) * (ISO_H / 2) }; }
   function isoToGrid(ix, iy) {
     const dx = (ix - OX) / (ISO_W / 2), dy = (iy - OY) / (ISO_H / 2);
@@ -110,21 +137,23 @@ window.ART = (() => {
     if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); }
   }
 
-  function drawImgResampled(g, im, dx, dy, dw, dh) {
+  function drawImgResampled(g, im, dx, dy, dw, dh, key = null, ctxScale = 1) {
+    const targetPx = dw * ctxScale;
+    const src = getMipSrc(key, im, targetPx);
     const prevS = g.imageSmoothingEnabled, prevQ = g.imageSmoothingQuality;
-    const down = im.naturalWidth > dw * 1.25;
+    const down = (src.width || src.naturalWidth) > targetPx * 1.15;
     g.imageSmoothingEnabled = down;
     if (down) g.imageSmoothingQuality = 'high';
-    g.drawImage(im, dx, dy, dw, dh);
+    g.drawImage(src, dx, dy, dw, dh);
     g.imageSmoothingEnabled = prevS;
     g.imageSmoothingQuality = prevQ;
   }
 
-  function drawGroundTile(g, key, gx, gy, span) {
+  function drawGroundTile(g, key, gx, gy, span, ctxScale = 1) {
     const im = IMG[key];
     const nPt = gridToIso(gx, gy), p = gridToIso(gx + span / 2, gy + span / 2);
-    const w = span * ISO_W + 1, h = w * (im.naturalHeight / im.naturalWidth);
-    drawImgResampled(g, im, Math.round(p.x - w / 2), Math.round(nPt.y), Math.round(w), Math.round(h));
+    const w = span * ISO_W + 0.8, h = w * (im.naturalHeight / im.naturalWidth);
+    drawImgResampled(g, im, p.x - w / 2, nPt.y, w, h, key, ctxScale);
   }
 
   const PROP_WEIGHTS = ['rock1','rock1','rock2','rock2','tree1','tree1','tree2','ruin1','ruin2'];
@@ -145,11 +174,11 @@ window.ART = (() => {
     return props;
   }
 
-  function drawProp(g, pr) {
+  function drawProp(g, pr, zoom = 1.85) {
     if (hasImg(pr.pk)) {
       const im = IMG[pr.pk];
       const w = 2 * ISO_W * 1.12, h = w * (im.naturalHeight / im.naturalWidth);
-      drawImgResampled(g, im, pr.ix - w / 2, pr.sy - h + 3, w, h);
+      drawImgResampled(g, im, pr.ix - w / 2, pr.sy - h + 3, w, h, pr.pk, zoom);
     } else {
       for (const [rx, ry] of pr.subs) {
         const h = hash(rx, ry), p = gridToIso(rx + 0.5, ry + 0.5), z = 8 + Math.floor(h * 7);
@@ -159,52 +188,80 @@ window.ART = (() => {
     }
   }
 
-  function paintTerrainInto(t) {
-    const { c, cols, rows, land, rocks, water, veins, liveProps } = t;
-    setGrid(cols, rows);
-    const g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, c.width, c.height);
+  const laneYs = [52, 122, 192], roadXs = [38, 75, 118, 152, 185, 218, 252, 295, 332];
+  function isRoadTile(cols, rows, land, rocks, water, gx, gy) {
+    if (gx < 0 || gx >= cols || gy < 0 || gy >= rows || !land[gy][gx] || rocks[gy][gx] || water[gy][gx]) return false;
+    for (const ly of laneYs) if (Math.abs(gy - ly) <= 2 && gx >= 36 && gx <= 334) return true;
+    for (const rx of roadXs) if (Math.abs(gx - rx) <= 2 && gy >= 50 && gy <= 194) return true;
+    return false;
+  }
 
-    const laneYs = [52, 122, 192], roadXs = [38, 75, 118, 152, 185, 218, 252, 295, 332];
-    const isRoad = (gx, gy) => {
-      if (gx < 0 || gx >= cols || gy < 0 || gy >= rows || !land[gy][gx] || rocks[gy][gx] || water[gy][gx]) return false;
-      for (const ly of laneYs) if (Math.abs(gy - ly) <= 2 && gx >= 36 && gx <= 334) return true;
-      for (const rx of roadXs) if (Math.abs(gx - rx) <= 2 && gy >= 50 && gy <= 194) return true;
-      return false;
-    };
+  function getChunk(cx, cy) {
+    const key = `${cx}_${cy}`;
+    if (chunkCache.has(key)) {
+      const hit = chunkCache.get(key);
+      chunkCache.delete(key);
+      chunkCache.set(key, hit);
+      return hit;
+    }
+    if (!lastTerrain) return null;
+    const { cols, rows, land, rocks, water, veins } = lastTerrain;
+    const cStart = cx * CHUNK_TILES, cEnd = Math.min(cols, cStart + CHUNK_TILES);
+    const rStart = cy * CHUNK_TILES, rEnd = Math.min(rows, rStart + CHUNK_TILES);
+
+    let hasLand = false;
+    for (let y = rStart; y < rEnd && !hasLand; y++)
+      for (let x = cStart; x < cEnd; x++) if (land[y][x]) { hasLand = true; break; }
+    if (!hasLand) {
+      const empty = { empty: true };
+      chunkCache.set(key, empty);
+      return empty;
+    }
+
+    setGrid(cols, rows);
+    const nIso = gridToIso(cStart, rStart), eIso = gridToIso(cStart + CHUNK_TILES, rStart);
+    const sIso = gridToIso(cStart + CHUNK_TILES, rStart + CHUNK_TILES), wIso = gridToIso(cStart, rStart + CHUNK_TILES);
+    const wx0 = wIso.x - CHUNK_PAD, wy0 = nIso.y - CHUNK_PAD;
+    const ww = (eIso.x - wIso.x) + CHUNK_PAD * 2, wh = (sIso.y - nIso.y) + CHUNK_PAD * 2;
+
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(ww * CHUNK_SCALE);
+    c.height = Math.ceil(wh * CHUNK_SCALE);
+    const g = c.getContext('2d');
+    g.save();
+    g.scale(CHUNK_SCALE, CHUNK_SCALE);
+    g.translate(-wx0, -wy0);
 
     const hasGrass = hasImg('grass1') || hasImg('grass2') || hasImg('grass3') || hasImg('grass4');
     const grassPool = ['grass1','grass1','grass2','grass3','grass4'].filter(hasImg);
     const roadPool = ['road1','road1','road2'].filter(hasImg);
     const waterPool = ['water1','water1','water2'].filter(hasImg);
-    const propPool = PROP_WEIGHTS.filter(hasImg);
 
-    for (let r = 0; r < rows; r += 2) {
-      for (let col = 0; col < cols; col += 2) {
+    for (let r = rStart; r < rEnd; r += 2) {
+      for (let col = cStart; col < cEnd; col += 2) {
         const subs = [[col, r], [col + 1, r], [col, r + 1], [col + 1, r + 1]]
           .filter(([x, y]) => x < cols && y < rows && land[y][x]);
         if (!subs.length) continue;
 
         const h = hash(col, r);
         const waterN = subs.filter(([x, y]) => water[y][x]).length;
-        const roadN = subs.filter(([x, y]) => isRoad(x, y)).length;
+        const roadN = subs.filter(([x, y]) => isRoadTile(cols, rows, land, rocks, water, x, y)).length;
 
         if (subs.length === 4 && hasGrass) {
           if (waterN >= 3 && waterPool.length) {
-            drawGroundTile(g, waterPool[Math.floor(h * waterPool.length)], col, r, 2);
+            drawGroundTile(g, waterPool[Math.floor(h * waterPool.length)], col, r, 2, CHUNK_SCALE);
           } else if (roadN >= 3 && roadPool.length) {
-            drawGroundTile(g, roadPool[Math.floor(h * roadPool.length)], col, r, 2);
+            drawGroundTile(g, roadPool[Math.floor(h * roadPool.length)], col, r, 2, CHUNK_SCALE);
           } else {
             const gk = grassPool[Math.floor(hash(col * 3, r * 5) * grassPool.length)];
-            drawGroundTile(g, gk, col, r, 2);
+            drawGroundTile(g, gk, col, r, 2, CHUNK_SCALE);
             for (const [sx, sy] of subs) {
               const sh = hash(sx, sy);
               if (water[sy][sx]) {
-                if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1);
+                if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, CHUNK_SCALE);
                 else drawIsoPoly(g, sx, sy, 1, 1, '#266c78', null);
-              } else if (isRoad(sx, sy)) {
-                if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1);
+              } else if (isRoadTile(cols, rows, land, rocks, water, sx, sy)) {
+                if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, CHUNK_SCALE);
                 else drawIsoPoly(g, sx, sy, 1, 1, '#585d50', null);
               }
             }
@@ -213,69 +270,110 @@ window.ART = (() => {
           for (const [sx, sy] of subs) {
             const sh = hash(sx, sy), p = gridToIso(sx + 0.5, sy + 0.5);
             if (water[sy][sx]) {
-              if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1);
+              if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, CHUNK_SCALE);
               else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#236470' : '#29727f', 'rgba(103,232,249,0.12)', 1);
-            } else if (isRoad(sx, sy)) {
-              if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1);
+            } else if (isRoadTile(cols, rows, land, rocks, water, sx, sy)) {
+              if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, CHUNK_SCALE);
               else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#545a4d' : '#5e6354', null);
             } else if (hasGrass) {
-              drawGroundTile(g, grassPool[Math.floor(sh * grassPool.length)], sx, sy, 1);
+              drawGroundTile(g, grassPool[Math.floor(sh * grassPool.length)], sx, sy, 1, CHUNK_SCALE);
             } else {
               const edgeS = sy + 1 >= rows || !land[sy + 1][sx], edgeE = sx + 1 >= cols || !land[sy][sx + 1];
-              if (edgeS) { const s = gridToIso(sx+1,sy+1), wPt = gridToIso(sx,sy+1); g.fillStyle='#1b2b34'; g.beginPath(); g.moveTo(wPt.x,wPt.y); g.lineTo(s.x,s.y); g.lineTo(s.x,s.y+12); g.lineTo(wPt.x,wPt.y+12); g.closePath(); g.fill(); }
+              if (edgeS) { const s = gridToIso(sx+1,sy+1), wP = gridToIso(sx,sy+1); g.fillStyle='#1b2b34'; g.beginPath(); g.moveTo(wP.x,wP.y); g.lineTo(s.x,s.y); g.lineTo(s.x,s.y+12); g.lineTo(wP.x,wP.y+12); g.closePath(); g.fill(); }
               if (edgeE) { const s = gridToIso(sx+1,sy+1), e = gridToIso(sx+1,sy); g.fillStyle='#253945'; g.beginPath(); g.moveTo(s.x,s.y); g.lineTo(e.x,e.y); g.lineTo(e.x,e.y+12); g.lineTo(s.x,s.y+12); g.closePath(); g.fill(); }
               drawIsoPoly(g, sx, sy, 1, 1, sh < 0.33 ? '#2c5343' : (sh < 0.66 ? '#325d4b' : '#386652'), 'rgba(255,255,255,0.025)', 1);
               if (sh > 0.88) { g.fillStyle = sh > 0.95 ? '#f9a8d4' : '#fef08a'; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
             }
           }
         }
-      }
-    }
 
-    for (let r = 0; r < rows; r += 2) {
-      for (let col = 0; col < cols; col += 2) {
-        const hasR = (x, y) => x < cols && y < rows && land[y][x] && rocks[y][x];
-        const rockSubs = [[col, r], [col + 1, r], [col, r + 1], [col + 1, r + 1]].filter(([x, y]) => hasR(x, y));
-        if (!rockSubs.length) continue;
-
-        if (liveProps) {
-          // Ground ridge tint for minimap & base grounding under live high-res props
+        const rockSubs = subs.filter(([x, y]) => rocks[y][x]);
+        if (rockSubs.length) {
           for (const [rx, ry] of rockSubs) drawIsoPoly(g, rx, ry, 1, 1, 'rgba(35,55,58,0.65)', null);
-        } else if (propPool.length && rockSubs.length >= 2) {
-          const pk = propPool[Math.floor(hash(col * 7 + 11, r * 13 + 3) * propPool.length)];
-          const im = IMG[pk];
-          const p = gridToIso(col + 1, r + 1), sPt = gridToIso(col + 2, r + 2);
-          const w = 2 * ISO_W * 1.12, h = w * (im.naturalHeight / im.naturalWidth);
-          drawImgResampled(g, im, Math.round(p.x - w / 2), Math.round(sPt.y - h + 3), Math.round(w), Math.round(h));
-        } else {
-          for (const [rx, ry] of rockSubs) {
-            const h = hash(rx, ry), p = gridToIso(rx + 0.5, ry + 0.5);
-            const z = 8 + Math.floor(h * 7);
-            drawIsoBox(g, rx + 0.06, ry + 0.06, 0.88, 0.88, z, '#4c6a6b', '#2d3f4f', '#3b5163', '#1d2936');
-            g.fillStyle = '#4d8262'; g.fillRect(Math.round(p.x - 5), Math.round(p.y - z - 2), 10, 3);
-          }
         }
       }
     }
 
     for (const v of veins) {
-      drawIsoPoly(g, v.gx, v.gy, v.w, v.h, 'rgba(245,196,81,0.18)', '#f5c451', 1.2);
-      drawIsoBox(g, v.gx + 0.6, v.gy + 0.6, 1.1, 1.1, 8, '#fde047', '#b45309', '#f5c451', '#451a03');
-      drawIsoBox(g, v.gx + 1.5, v.gy + 1.3, 0.9, 0.9, 6, '#f5c451', '#92400e', '#d97706', '#451a03');
+      if (v.gx + v.w >= cStart && v.gx < cEnd && v.gy + v.h >= rStart && v.gy < rEnd) {
+        drawIsoPoly(g, v.gx, v.gy, v.w, v.h, 'rgba(245,196,81,0.18)', '#f5c451', 1.2);
+        drawIsoBox(g, v.gx + 0.6, v.gy + 0.6, 1.1, 1.1, 8, '#fde047', '#b45309', '#f5c451', '#451a03');
+        drawIsoBox(g, v.gx + 1.5, v.gy + 1.3, 0.9, 0.9, 6, '#f5c451', '#92400e', '#d97706', '#451a03');
+      }
     }
+
+    g.restore();
+    const entry = { cvs: c, wx0, wy0, ww, wh };
+    chunkCache.set(key, entry);
+    if (chunkCache.size > MAX_CHUNKS) {
+      const oldest = chunkCache.keys().next().value;
+      chunkCache.delete(oldest);
+    }
+    return entry;
   }
 
-  function buildTerrain(cols, rows, land, rocks, water, veins, liveProps = false) {
+  function drawTerrain(g, camX, camY, vw, vh) {
+    if (!lastTerrain) return;
+    const { cols, rows } = lastTerrain;
+    const cxMax = Math.ceil(cols / CHUNK_TILES), cyMax = Math.ceil(rows / CHUNK_TILES);
+    const prevS = g.imageSmoothingEnabled, prevQ = g.imageSmoothingQuality;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+
+    for (let cy = 0; cy < cyMax; cy++) {
+      for (let cx = 0; cx < cxMax; cx++) {
+        const cStart = cx * CHUNK_TILES, rStart = cy * CHUNK_TILES;
+        const nIso = gridToIso(cStart, rStart), eIso = gridToIso(cStart + CHUNK_TILES, rStart);
+        const sIso = gridToIso(cStart + CHUNK_TILES, rStart + CHUNK_TILES), wIso = gridToIso(cStart, rStart + CHUNK_TILES);
+        const wx0 = wIso.x - CHUNK_PAD, wy0 = nIso.y - CHUNK_PAD;
+        const ww = (eIso.x - wIso.x) + CHUNK_PAD * 2, wh = (sIso.y - nIso.y) + CHUNK_PAD * 2;
+        if (wx0 + ww < camX || wx0 > camX + vw || wy0 + wh < camY || wy0 > camY + vh) continue;
+
+        const ch = getChunk(cx, cy);
+        if (ch && !ch.empty) g.drawImage(ch.cvs, ch.wx0, ch.wy0, ch.ww, ch.wh);
+      }
+    }
+
+    g.imageSmoothingEnabled = prevS;
+    g.imageSmoothingQuality = prevQ;
+  }
+
+  function paintMinimap(t) {
+    const { c, cols, rows, land, rocks, water, veins, scale } = t;
     setGrid(cols, rows);
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, c.width, c.height);
+    g.save();
+    g.scale(scale, scale);
+
+    for (let r = 0; r < rows; r += 2) {
+      for (let col = 0; col < cols; col += 2) {
+        if (!land[r]?.[col] && !land[r + 1]?.[col + 1]) continue;
+        let colFill = '#2f5947';
+        if (rocks[r]?.[col]) colFill = '#3b5163';
+        else if (water[r]?.[col]) colFill = '#266c78';
+        else if (isRoadTile(cols, rows, land, rocks, water, col, r)) colFill = '#5c5f4e';
+        drawIsoPoly(g, col, r, 2, 2, colFill, null);
+      }
+    }
+    for (const v of veins) drawIsoPoly(g, v.gx, v.gy, v.w, v.h, '#f5c451', null);
+    g.restore();
+  }
+
+  function buildTerrain(cols, rows, land, rocks, water, veins) {
+    setGrid(cols, rows);
+    chunkCache.clear();
+    const ws = getWorldSize(cols, rows), scale = 0.25;
     const c = document.createElement('canvas');
-    c.width = (cols + rows) * (ISO_W / 2);
-    c.height = (cols + rows) * (ISO_H / 2) + OY + 40;
-    lastTerrain = { c, cols, rows, land, rocks, water, veins, liveProps };
-    paintTerrainInto(lastTerrain);
+    c.width = Math.ceil(ws.w * scale);
+    c.height = Math.ceil(ws.h * scale);
+    lastTerrain = { c, cols, rows, land, rocks, water, veins, scale };
+    paintMinimap(lastTerrain);
     return c;
   }
 
-  function drawMapTower(g, mt) {
+  function drawMapTower(g, mt, zoom = 1.85) {
     const me = LOCAL_OWNER === 1 ? mt.p1 : mt.p2;
     const op = LOCAL_OWNER === 1 ? mt.p2 : mt.p1;
     const rad = mt.rad || 4, both = me && op;
@@ -287,7 +385,7 @@ window.ART = (() => {
     if (hasImg('maptower')) {
       const im = IMG.maptower, sPt = gridToIso(mt.gx + mt.w, mt.gy + mt.h);
       const w = (mt.w + mt.h) * (ISO_W / 2) * 1.04, h = w * (im.naturalHeight / im.naturalWidth);
-      drawImgResampled(g, im, p.x - w / 2, sPt.y - h + 2, w, h);
+      drawImgResampled(g, im, p.x - w / 2, sPt.y - h + 2, w, h, 'maptower', zoom);
       return;
     }
     drawIsoBox(g, mt.gx + 0.7, mt.gy + 0.7, mt.w - 1.4, mt.h - 1.4, 48, '#647d99', '#314257', '#445973', '#1d2836');
@@ -297,13 +395,13 @@ window.ART = (() => {
     g.fillStyle = '#497d60'; g.fillRect(Math.round(p.x - 12), Math.round(p.y - 10), 9, 6);
   }
 
-  function drawChest(g, ch, t, tile = 20) {
+  function drawChest(g, ch, t, tile = 20, zoom = 1.85) {
     const p = gridToIso(ch.x / tile, ch.y / tile), bob = Math.sin(t * 4 + ch.id) * 2;
     drawIsoEllipse(g, ch.x / tile, ch.y / tile, 1.1, 'rgba(245,196,81,0.18)', 'rgba(245,196,81,0.65)');
     if (hasImg('chest')) {
       const im = IMG.chest, scale = 28 / im.naturalHeight;
       const w = im.naturalWidth * scale, h = im.naturalHeight * scale;
-      drawImgResampled(g, im, p.x - w / 2, p.y - h + 4 + bob, w, h);
+      drawImgResampled(g, im, p.x - w / 2, p.y - h + 4 + bob, w, h, 'chest', zoom);
       return;
     }
     g.fillStyle = '#78350f'; g.fillRect(Math.round(p.x - 9), Math.round(p.y - 12 + bob), 18, 12);
@@ -311,7 +409,7 @@ window.ART = (() => {
     g.fillStyle = '#fef08a'; g.fillRect(Math.round(p.x - 2), Math.round(p.y - 9 + bob), 4, 5);
   }
 
-  function drawBuilding(g, b, cardDef = null) {
+  function drawBuilding(g, b, cardDef = null, zoom = 1.85) {
     const tc = teamCols(b.owner);
     drawIsoPoly(g, b.gx, b.gy, b.w, b.h, b.owner === LOCAL_OWNER ? 'rgba(56,189,248,0.14)' : 'rgba(251,113,133,0.14)', tc.main, 1.4);
     const p = gridToIso(b.gx + b.w / 2, b.gy + b.h / 2);
@@ -320,7 +418,7 @@ window.ART = (() => {
     if (hasImg(spriteKey)) {
       const im = IMG[spriteKey], sPt = gridToIso(b.gx + b.w, b.gy + b.h);
       const imgW = (b.w + b.h) * (ISO_W / 2) * 1.04, imgH = imgW * (im.naturalHeight / im.naturalWidth);
-      drawImgResampled(g, im, p.x - imgW / 2, sPt.y - imgH + 2, imgW, imgH);
+      drawImgResampled(g, im, p.x - imgW / 2, sPt.y - imgH + 2, imgW, imgH, spriteKey, zoom);
       return;
     }
 
@@ -517,7 +615,7 @@ window.ART = (() => {
     if (hasImg(key)) {
       const im = IMG[key], s = Math.min((W - 14) / im.naturalWidth, (H - 8) / im.naturalHeight);
       const w = im.naturalWidth * s, h = im.naturalHeight * s;
-      drawImgResampled(g, im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h));
+      drawImgResampled(g, im, Math.round((W - w) / 2), Math.round(H - h - 4), Math.round(w), Math.round(h), key, 1);
       return;
     }
 
@@ -553,5 +651,5 @@ window.ART = (() => {
     }
   }
 
-  return { ISO_W, ISO_H, setGrid, setLocalOwner, registerSprites, gridToIso, isoToGrid, buildProps, drawProp, buildTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
+  return { ISO_W, ISO_H, setGrid, getWorldSize, setLocalOwner, registerSprites, gridToIso, isoToGrid, buildProps, drawProp, buildTerrain, drawTerrain, drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt };
 })();
