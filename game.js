@@ -1,4 +1,4 @@
-// game.js — Custom PNG Map Loader, Structures/Units/Cards CSV, Smooth HiDPI, Min Zoom 1, Airships, WASD + Alt & PvP
+// game.js — Projectile CSV Props, Custom PNG Map Loader, Structures/Units/Cards CSV, Smooth HiDPI, Min Zoom 1, Airships, WASD + Alt & PvP
 (() => {
   const TILE = 20, SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0;
   let COLS = 370, ROWS = 244, WW = COLS * TILE, WH = ROWS * TILE;
@@ -222,7 +222,10 @@
         titan: boolVal(r.titan),
         worker: boolVal(r.worker),
         wild: boolVal(r.wild),
-        sprite: r.sprite || r.id
+        sprite: r.sprite || r.id,
+        projColor: r.projColor || '',
+        projSize: numVal(r.projSize, 0),
+        projSpd: numVal(r.projSpd, 0)
       };
       UNIT_NAMES[r.id] = r.name || r.id;
     }
@@ -255,7 +258,10 @@
         veinHalf: boolVal(r.veinHalf),
         workerUnit: r.workerUnit || '',
         workerCount: Math.max(1, Math.floor(numVal(r.workerCount, 1))),
-        sprite: r.sprite || r.id
+        sprite: r.sprite || r.id,
+        projColor: r.projColor || '',
+        projSize: numVal(r.projSize, 0),
+        projSpd: numVal(r.projSpd, 0)
       };
     }
 
@@ -313,7 +319,10 @@
           veinHalf: structId === 'mine',
           workerUnit: structId === 'forge' ? 'blacksmith' : ((structId === 'farm' || structId === 'estate') ? 'farmer' : ''),
           workerCount: structId === 'forge' ? 1 : 3,
-          sprite: card.sprite
+          sprite: card.sprite,
+          projColor: r.projColor || '',
+          projSize: numVal(r.projSize, 0),
+          projSpd: numVal(r.projSpd, 0)
         };
       }
 
@@ -931,7 +940,7 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
       type:'SNAP', time:state.time, bns:state.bonuses, p2Peace:state.peaceful[2],
       b: state.buildings.map(b => [b.id, b.owner, b.cardId, b.gx, b.gy, b.w, b.h, b.lvl, Math.round(b.hp), b.maxHp, Math.round(b.oh||0), +(b.timer.toFixed(2))]),
       u: state.units.map(u => [u.id, u.owner, u.unitId, Math.round(u.x), Math.round(u.y), Math.round(u.hp), u.maxHp, Math.round(u.oh||0), u.facing, u.inWater?1:0, u.order?.type==='patrol'?1:0, u.dmg, u.armor, u.bannerTimer>0?1:0, u.slowTimer>0?1:0]),
-      pr: state.projectiles.map(p => [Math.round(p.x), Math.round(p.y), p.splash?1:0, p.color]),
+      pr: state.projectiles.map(p => [Math.round(p.x), Math.round(p.y), p.splash?1:0, p.color, p.pw||5, p.ph||3]),
       ch: state.chests.map(c => [c.id, Math.round(c.x), Math.round(c.y)]),
       tw: state.mapTowers.map(t => [t.p1?1:0, t.p2?1:0, t.bonus]),
       g: state.gold[2], inc: state.income[2], tb: state.towerBonus[2],
@@ -952,7 +961,7 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
       const prev = oldMap.get(id);
       return { id, owner, unitId, x: prev ? prev.x + (x - prev.x)*0.45 : x, y: prev ? prev.y + (y - prev.y)*0.45 : y, tx:x, ty:y, hp, maxHp, oh, facing, inWater:!!inWater, dmg, armor, bannerTimer:ban?1:0, slowTimer:slw?1:0, order: patrol ? { type:'patrol' } : null, walkPhase: prev ? prev.walkPhase : Math.random()*6 };
     });
-    state.projectiles = m.pr.map(([x, y, splash, color]) => ({ x, y, splash, color }));
+    state.projectiles = m.pr.map(([x, y, splash, color, pw, ph]) => ({ x, y, splash, color, pw: pw||5, ph: ph||3 }));
     state.chests = m.ch.map(([id, x, y]) => ({ id, x, y }));
     m.tw.forEach(([p1, p2, bonus], i) => {
       const mt = state.mapTowers[i];
@@ -1099,7 +1108,17 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
         const dmg = ((c.dmg || 15) + (b.lvl - 1)*8) * (1 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0) * f.lvl, 0));
         let best = null, bd = c.range * bns[b.owner].range;
         for (const u of state.units) if (u.owner !== b.owner && u.owner !== 3) { const d = Math.hypot(u.x-b.x, u.y-b.y); if (d <= bd) { bd = d; best = u; } }
-        if (best) { b.atkCd = c.cd || 1.0; sfxAt('bow', b.x, b.y); state.projectiles.push({ owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y, isB:false, spd:390, dmg, cls:'ranged', ap:true, splash:c.splash||0, color:b.owner===1?'#67e8f9':'#fda4af' }); }
+        if (best) {
+          b.atkCd = c.cd || 1.0; sfxAt('bow', b.x, b.y);
+          const pSz = c.projSize || (c.splash ? 7 : 5);
+          const pCol = c.projColor || (c.splash ? '#fb923c' : (b.owner === 1 ? '#67e8f9' : '#fda4af'));
+          const pSpd = c.projSpd || 390;
+          state.projectiles.push({
+            owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y,
+            isB:false, spd:pSpd, dmg, cls:'ranged', ap:true, splash:c.splash||0,
+            color:pCol, pw:pSz, ph:c.splash ? pSz : Math.max(2, Math.round(pSz * 0.6))
+          });
+        }
       }
       if ((c.healPerSec || 0) > 0 && (b.timer += dt) >= 1) {
         b.timer -= 1;
@@ -1168,8 +1187,17 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
           if (dist <= def.range + (UNITS[wTgt.unitId]?.r || 9)) {
             if (u.atkCd <= 0) {
               u.atkCd = def.cd;
-              if (def.range > 40) { sfxAt('bow', u.x, u.y); state.projectiles.push({ owner:3, x:u.x, y:u.y, target:wTgt, tx:wTgt.x, ty:wTgt.y, isB:false, spd:320, dmg:u.dmg, cls:def.cls, ap:def.ap, splash:0, color:'#4ade80' }); }
-              else applyDmg(wTgt, u.dmg, def.cls, def.ap, false, 3, true, u);
+              if (def.range > 40) {
+                sfxAt('bow', u.x, u.y);
+                const pSz = def.projSize || (def.splash ? 7 : 5);
+                const pCol = def.projColor || (def.splash ? '#fb923c' : '#4ade80');
+                const pSpd = def.projSpd || 320;
+                state.projectiles.push({
+                  owner:3, x:u.x, y:u.y, target:wTgt, tx:wTgt.x, ty:wTgt.y,
+                  isB:false, spd:pSpd, dmg:u.dmg, cls:def.cls, ap:def.ap, splash:def.splash||0,
+                  color:pCol, pw:pSz, ph:def.splash ? pSz : Math.max(2, Math.round(pSz * 0.6))
+                });
+              } else applyDmg(wTgt, u.dmg, def.cls, def.ap, false, 3, true, u);
             }
           } else { u.x += (dx/dist)*moveSpd*dt; u.y += (dy/dist)*moveSpd*dt; u.walkPhase += dt*10; }
         } else {
@@ -1277,10 +1305,13 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
                 u.atkCd = def.cd; const dmg = u.dmg * (u.bannerTimer>0?1.45:1.0);
                 if (def.range > 40) {
                   sfxAt(def.splash ? 'boom' : 'bow', u.x, u.y);
+                  const pSz = def.projSize || (def.splash ? 7 : 5);
+                  const pCol = def.projColor || (u.unitId==='wyvern' ? '#fb923c' : (u.unitId==='airship' ? '#f5c451' : (def.splash ? '#fb923c' : (u.owner===1?'#67e8f9':'#fda4af'))));
+                  const pSpd = def.projSpd || (def.splash ? 245 : 350);
                   state.projectiles.push({
                     owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB,
-                    spd:def.splash?245:350, dmg, cls:def.cls, ap:def.ap, splash:def.splash,
-                    color: u.unitId==='wyvern' ? '#fb923c' : (u.unitId==='airship' ? '#f5c451' : (u.owner===1?'#67e8f9':'#fda4af')),
+                    spd:pSpd, dmg, cls:def.cls, ap:def.ap, splash:def.splash,
+                    color:pCol, pw:pSz, ph:def.splash ? pSz : Math.max(2, Math.round(pSz * 0.6)),
                     attUnit:u
                   });
                 } else if (def.splash > 0) {
@@ -1539,8 +1570,9 @@ function clampGroundUnit(u, def, prevX = u.x, prevY = u.y) {
 
     for (const p of state.projectiles) {
       const pt = ART.gridToIso(p.x/TILE, p.y/TILE);
-      ctx.fillStyle = p.splash ? '#fb923c' : p.color;
-      ctx.fillRect(Math.round(pt.x-2), Math.round(pt.y-10), p.splash?7:5, p.splash?7:3);
+      const pw = p.pw || (p.splash ? 7 : 5), ph = p.ph || (p.splash ? 7 : 3);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(pt.x - pw / 2), Math.round(pt.y - 10 - ph / 2), pw, ph);
     }
     for (const ef of state.effects) {
       const p = ef.t / ef.dur;
