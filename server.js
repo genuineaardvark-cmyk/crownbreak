@@ -1,4 +1,4 @@
-// server.js — Serves Game + Assets + CSV Data & Relays PvP Room Traffic (JSON + Binary)
+// server.js — Serves Game + Assets + CSV Data & Relays PvP Room Traffic over WebSockets
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -49,8 +49,7 @@ wss.on('connection', (ws) => {
       const rm = ws.roomCode ? rooms.get(ws.roomCode) : null;
       if (!rm) return;
       const target = ws.role === 'host' ? rm.guest : rm.host;
-      if (target && target.readyState === 1) {
-        if (target.bufferedAmount > 262144) return;
+      if (target && target.readyState === 1 && target.bufferedAmount <= 262144) {
         target.send(raw, { binary: true });
       }
       return;
