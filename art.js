@@ -290,20 +290,6 @@ window.ART = (() => {
     return true;
   }
 
-    const rockSubs = subs.filter(([x, y]) => rocks[y][x]);
-    if (rockSubs.length) {
-      g.save(); if (yOff) g.translate(0, yOff);
-      for (const [rx, ry] of rockSubs) drawIsoPoly(g, rx, ry, 1, 1, 'rgba(35,55,58,0.65)', null);
-      g.restore();
-    }
-    if (span === 2 && subs.length === 4) {
-      g.save(); if (yOff) g.translate(0, yOff);
-      drawIsoPoly(g, col, r, 2, 2, null, 'rgba(245, 196, 81, 0.18)', 0.9);
-      g.restore();
-    }
-    return true;
-  }
-
   function drawSideFacesForBlock(g, t, col, r, z, minWallPx = 0) {
     const { cols, rows, land, water, depths } = t;
     const yOff = -z * ELEV_PX;
