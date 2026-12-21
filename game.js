@@ -241,7 +241,7 @@
 
   function generateProceduralMap(seed) {
     const rng = mulberry32(seed | 0);
-    const MC = 4, OX = 3, OY = 2, MW = 91, MH = 60;
+  const MC = 4, OX = 4, OY = 2, MW = 90, MH = 60;
     const mLand = Array.from({ length: MH }, () => Array(MW).fill(false));
     const mHeight = Array.from({ length: MH }, () => Array(MW).fill(2));
     const mDepth = Array.from({ length: MH }, () => Array(MW).fill(2));
@@ -373,16 +373,18 @@
       }
     }
 
-    const paintRoadSym = (gx, gy, rad = 2) => {
-      for (const [cx, cy] of [[gx, gy], [COLS - 1 - gx, ROWS - 1 - gy]]) {
-        for (let oy = -rad; oy <= rad; oy++) for (let ox = -rad; ox <= rad; ox++) {
-          const x = cx + ox, y = cy + oy;
-          if (x >= 2 && x < COLS - 2 && y >= 2 && y < ROWS - 2 && land[y][x]) {
-            roads[y][x] = true; if (heights[y][x] === 4) heights[y][x] = 3;
-          }
-        }
-      }
-    };
+   const paintRoadSym = (gx, gy, rad = 2) => {
+   const bx = gx & ~1, by = gy & ~1;
+   for (let oy = -rad; oy <= rad; oy += 2) for (let ox = -rad; ox <= rad; ox += 2) {
+     for (const [cx, cy] of [[bx + ox, by + oy], [COLS - 2 - (bx + ox), ROWS - 2 - (by + oy)]]) {
+       if (cx < 2 || cx >= COLS - 3 || cy < 2 || cy >= ROWS - 3) continue;
+       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+         const x = cx + dx, y = cy + dy;
+         if (land[y]?.[x]) { roads[y][x] = true; if (heights[y][x] === 4) heights[y][x] = 3; }
+       }
+     }
+   }
+ };
     for (const pts of roadPts) {
       for (let i = 0; i < pts.length - 1; i++) {
         const ax = OX + pts[i][0] * MC + 2, ay = OY + pts[i][1] * MC + 2;
