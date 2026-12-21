@@ -13,7 +13,7 @@ range,Archery Range,building,barracks,95,4,4,260,,crossbow,2,9.2,,,,,,,,,,,0,0,0
 stable,Knight Stable,building,barracks,125,5,4,360,,knight,1,9.5,,,,,,,,,,,0,0,0,7,0,stable,5×4: Spawns Armored Knights.,,
 siegeworks,Siege Works,building,barracks,145,5,4,340,,catapult,1,12,,,,,,,,,,,0,0,0,6,0,siegeworks,5×4: Builds Siege Catapults.,,
 airship_yard,Airship Yard,building,barracks,165,7,6,370,,airship,1,13,,,,,,,,,,,0,0,0,6,0,airship_yard,5×4: Builds flying Siege Airships.,,
-forge,Rune Forge,building,support,85,3,3,230,,,,,,,,,,,,,,,0,0,0,8,0,forge,3×3: Adj. +30% Dmg & spawns Blacksmith.,,
+forge,Rune Forge,building,support,85,2,2,230,,,,,,,,,,,,,,,0,0,0,8,0,forge,3×3: Adj. +30% Dmg & spawns Blacksmith.,,
 clockwork,Clockwork,building,support,90,2,2,220,,,,,,,,,,,,,,,0,0,0,7,0,clockwork,2×2: Adj. Unit Producers +35% speed.,,
 shrine,Healing Shrine,building,support,80,3,3,220,,,,,,,,,,,,,,,0,0,0,7,0,shrine,3×3: Pulses heal to units.,,
 spire,Arcane Spire,building,support,140,4,4,380,,,,,220,34,1.1,32,,,,,,,0,0,0,5,0,spire,4×4: Long-range splash AP tower.,,
