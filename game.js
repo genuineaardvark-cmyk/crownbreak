@@ -254,17 +254,78 @@
     const stampMRect = (cx, cy, rx, ry, h = 2) => {
       for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) {
         setMSym(x, y, h, 2 + Math.floor(rng() * 3));
+      }function generateProceduralMap(seed) {
+    const rng = mulberry32(seed | 0);
+    const MC = 4, OX = 3, OY = 2, MW = 91, MH = 60;
+    const mLand = Array.from({ length: MH }, () => Array(MW).fill(false));
+    const mHeight = Array.from({ length: MH }, () => Array(MW).fill(2));
+    const mDepth = Array.from({ length: MH }, () => Array(MW).fill(2));
+
+    const land = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    const rocks = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    const water = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    const roads = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    const heights = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
+    const depths = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
+
+    // Smooth 180-degree point-symmetric 2D value noise
+    const makeSymNoise = (cell) => {
+      const gw = Math.ceil(MW / cell) + 2, gh = Math.ceil(MH / cell) + 2;
+      const g = Array.from({ length: gh }, () => Array.from({ length: gw }, () => rng()));
+      const sample = (x, y) => {
+        const fx = x / cell, fy = y / cell, ix = Math.floor(fx), iy = Math.floor(fy);
+        const tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+        const a = g[iy][ix] * (1 - ux) + g[iy][ix + 1] * ux;
+        const b = g[iy + 1][ix] * (1 - ux) + g[iy + 1][ix + 1] * ux;
+        return a * (1 - uy) + b * uy;
+      };
+      return (x, y) => 0.5 * (sample(x, y) + sample(MW - 1 - x, MH - 1 - y));
+    };
+
+    const nLow = makeSymNoise(11), nMid = makeSymNoise(5), nElev = makeSymNoise(8);
+    const symNoise = (x, y) => nLow(x, y) * 0.68 + nMid(x, y) * 0.32;
+
+    const setMSym = (mx, my, h = 2, d = 2) => {
+      for (const [x, y] of [[mx, my], [MW - 1 - mx, MH - 1 - my]]) {
+        if (x >= 1 && x < MW - 1 && y >= 1 && y < MH - 1) { mLand[y][x] = true; mHeight[y][x] = h; mDepth[y][x] = d; }
+      }
+    };
+    const stampMRect = (cx, cy, rx, ry, h = 2) => {
+      for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) {
+        setMSym(x, y, h, 2 + Math.floor(rng() * 3));
       }
     };
 
-    // 1) Base Plateaus
-    const b1x = 15 + Math.floor(rng() * 3), b1y = 28 + Math.floor(rng() * 5);
+    // Archetype & void target: ~78% lush/medium void, ~22% dramatic high-void sky islands
+    const arch = Math.floor(rng() * 4);
+    const highVoid = rng() < 0.22;
+    const voidThresh = highVoid ? (0.50 + rng() * 0.06) : (arch === 0 ? 0.32 : arch === 1 ? 0.36 : arch === 2 ? 0.40 : 0.43) + rng() * 0.05;
+
+    // Varied base positions (top-left, mid-left, or bottom-left mirrored 180°)
+    const b1x = 12 + Math.floor(rng() * 7);
+    const b1y = 14 + Math.floor(rng() * 32);
+
+    // 1) Base Noise Landmass shaped by Archetype
+    for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
+      const nx = Math.abs(x - MW / 2) / (MW * 0.48), ny = Math.abs(y - MH / 2) / (MH * 0.48);
+      const edgeFalloff = Math.max(0, (nx * nx + ny * ny - 0.72) * 0.55);
+      let score = symNoise(x, y) - edgeFalloff;
+      if (arch === 1) { // Twin peninsulas + central hub
+        const dc = Math.hypot((x - MW / 2) / 16, (y - MH / 2) / 13);
+        if (dc < 1.1) score += (1.1 - dc) * 0.25;
+      } else if (arch === 2) { // Chunkier archipelago clusters
+        score += (nMid(x, y) - 0.5) * 0.14;
+      }
+      if (score >= voidThresh) setMSym(x, y, 2, 1 + Math.floor(rng() * 3));
+    }
+
+    // 2) Guaranteed Base Plateaus
     stampMRect(b1x, b1y, 4, 4, 2);
 
-    // 2) Winding Highway Lanes (3 connected mainland corridors + cross-links)
+    // 3) Varied Winding Lanes & Long Highways
     const roadPts = [];
     const carveCorridor = (x0, y0, x1, y1, amp, ph, rad) => {
-      const steps = 42, pts = [];
+      const steps = 40, pts = [];
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const cx = Math.round(x0 + (x1 - x0) * t);
@@ -277,57 +338,77 @@
       roadPts.push(pts);
     };
 
-    const topY = 9 + Math.floor(rng() * 4), midY = Math.floor(MH / 2);
-    carveCorridor(b1x, b1y, b1x + 6, topY, 1.5, rng() * 6, 2);
-    carveCorridor(b1x + 6, topY, MW - 1 - b1x - 6, topY + Math.floor((rng() - 0.5) * 4), 2.8, rng() * 6, 2);
-    carveCorridor(MW - 1 - b1x - 6, topY, MW - 1 - b1x, MH - 1 - b1y, 1.5, rng() * 6, 2);
-    carveCorridor(b1x, b1y, Math.floor(MW / 2), midY, 3.0, rng() * 6, 2);
-    // Cross-connectors
-    const cx1 = 29 + Math.floor(rng() * 6), cx2 = Math.floor(MW / 2);
-    carveCorridor(cx1, topY + 2, cx1 + Math.floor((rng() - 0.5) * 4), midY, 1.5, 0, 1);
-    carveCorridor(cx2, topY + 2, cx2, MH - 1 - topY - 2, 1.5, 1, 1);
+    const wpTopY = 9 + Math.floor(rng() * 10);
+    const wpMidY = Math.round(MH / 2 + (rng() - 0.5) * 14);
+    const wpMidX = Math.round(MW * (0.36 + rng() * 0.12));
+    const laneW = highVoid ? 2 : 3;
 
-    // Organic landmass puffing while keeping void chasms
-    for (let pass = 0; pass < 2; pass++) {
-      const snap = mLand.map(r => [...r]);
-      for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
-        if (snap[y][x]) continue;
-        let nb = 0;
-        if (snap[y - 1][x]) nb++; if (snap[y + 1][x]) nb++; if (snap[y][x - 1]) nb++; if (snap[y][x + 1]) nb++;
-        if (nb >= 2 && rng() < 0.42) setMSym(x, y, 2, 1 + Math.floor(rng() * 3));
-      }
-    }
+    // Main flank route + central diagonal route + cross-link
+    carveCorridor(b1x, b1y, wpMidX, wpTopY, 2.5, rng() * 6, laneW);
+    carveCorridor(wpMidX, wpTopY, MW - 1 - b1x, MH - 1 - b1y, 2.8, rng() * 6, laneW);
+    carveCorridor(b1x, b1y, Math.floor(MW / 2), wpMidY, 3.2, rng() * 6, laneW);
+    carveCorridor(wpMidX, wpTopY + 2, wpMidX + Math.floor((rng() - 0.5) * 8), MH - 1 - wpTopY - 2, 2.0, rng() * 6, 2);
 
-    // 3) Isolated Sky-Island Chunks (16x16 to 20x20 tiles so players can build cleanly around them)
+    // 4) Ensure 1-2 Big Buildable Isolated Islands when void exists
     const islands = [];
-    for (let tries = 0; tries < 50 && islands.length < 2; tries++) {
-      const ix = 14 + Math.floor(rng() * 32), iy = 6 + Math.floor(rng() * (MH - 12));
+    for (let tries = 0; tries < 60 && islands.length < 2; tries++) {
+      const ix = 16 + Math.floor(rng() * 30), iy = 7 + Math.floor(rng() * (MH - 14));
       let clear = true;
       for (let y = iy - 5; y <= iy + 5 && clear; y++) for (let x = ix - 5; x <= ix + 5; x++) {
         if (y < 2 || y >= MH - 2 || x < 2 || x >= MW - 2 || mLand[y]?.[x]) { clear = false; break; }
       }
       if (!clear) continue;
-      const ih = rng() < 0.45 ? 4 : 2;
-      stampMRect(ix, iy, 2, 2, ih); // 5x5 macro = 20x20 flat buildable tiles!
-      islands.push({ mx: ix, my: iy, h: ih });
-      islands.push({ mx: MW - 1 - ix, my: MH - 1 - iy, h: ih });
+      stampMRect(ix, iy, 2 + Math.floor(rng() * 2), 2, 2); // 20x20 to 28x20 tiles!
+      islands.push({ mx: ix, my: iy }, { mx: MW - 1 - ix, my: MH - 1 - iy });
     }
 
-    // 4) Raised High-Ground Plateaus (z=4) with half-step Ramps (z=3)
-    const platCenters = [[36 + Math.floor(rng() * 8), 16 + Math.floor(rng() * 6)]];
-    for (const [px, py] of platCenters) {
-      if (Math.hypot(px - b1x, py - b1y) > 12) {
-        for (let y = py - 2; y <= py + 2; y++) for (let x = px - 3; x <= px + 3; x++) {
-          if (mLand[y]?.[x]) setMSym(x, y, 4, 3);
+    // 5) Connected-Component Flood Fill: Keep Mainland + Big Islands (>= 20 macros = ~18x18+ tiles), prune tiny crumbs
+    const compId = Array.from({ length: MH }, () => Array(MW).fill(-1));
+    const compCells = [];
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!mLand[y][x] || compId[y][x] !== -1) continue;
+      const cid = compCells.length, q = [[x, y]];
+      compId[y][x] = cid;
+      for (let qi = 0; qi < q.length; qi++) {
+        const [cx, cy] = q[qi];
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx >= 0 && nx < MW && ny >= 0 && ny < MH && mLand[ny][nx] && compId[ny][nx] === -1) {
+            compId[ny][nx] = cid; q.push([nx, ny]);
+          }
         }
-        // 2 wide ramps (z=3) on opposite ends
-        for (const [rx, ry] of [[px - 4, py], [px - 4, py + 1], [px + 4, py], [px + 4, py - 1]]) {
-          if (mLand[ry]?.[rx]) setMSym(rx, ry, 3, 2);
-        }
+      }
+      compCells.push(q);
+    }
+    const p1Cid = compId[b1y][b1x], p2Cid = compId[MH - 1 - b1y][MW - 1 - b1x];
+    for (let cid = 0; cid < compCells.length; cid++) {
+      if (cid === p1Cid || cid === p2Cid) continue;
+      if (compCells[cid].length < 20) {
+        for (const [cx, cy] of compCells[cid]) mLand[cy][cx] = false;
       }
     }
 
-    // Expand macro-cubes to tiles
+    // 6) Organic High-Ground Plateaus (z=4) & Wide Walkable Ramps (z=3)
+    const elevThresh = 0.62 + rng() * 0.08;
+    for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
+      if (!mLand[y][x]) continue;
+      if (Math.hypot(x - b1x, y - b1y) < 7 || Math.hypot(x - (MW - 1 - b1x), y - (MH - 1 - b1y)) < 7) continue;
+      if (nElev(x, y) >= elevThresh) { mHeight[y][x] = 4; mDepth[y][x] = 3; }
+    }
+    // Smooth 1-block elevation spikes & add z=3 ramps along plateau borders
+    for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
+      if (!mLand[y][x] || mHeight[y][x] !== 4) continue;
+      let same = 0;
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) if (mLand[y + dy]?.[x + dx] && mHeight[y + dy][x + dx] === 4) same++;
+      if (same < 2) mHeight[y][x] = 2;
+    }
+    for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
+      if (!mLand[y][x] || mHeight[y][x] !== 2) continue;
+      const adjHigh = [[1,0],[-1,0],[0,1],[0,-1]].some(([dx, dy]) => mLand[y + dy]?.[x + dx] && mHeight[y + dy][x + dx] === 4);
+      if (adjHigh && ((x + y) % 5 === 0 || (x % 6 === 0 && y % 6 <= 1))) setMSym(x, y, 3, 2);
+    }
+
+    // Expand macro-cubes to tile grid
     for (let my = 0; my < MH; my++) for (let mx = 0; mx < MW; mx++) {
       if (!mLand[my][mx]) continue;
       for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {
@@ -338,7 +419,7 @@
       }
     }
 
-    // 5) Long Continuous Roads (+12% speed) & smooth z=3 road ramps across height changes
+    // 7) Long Continuous Roads (+12% move speed) & smooth z=3 ramps wherever roads climb plateaus
     const paintRoadSym = (gx, gy, rad = 2) => {
       for (const [cx, cy] of [[gx, gy], [COLS - 1 - gx, ROWS - 1 - gy]]) {
         for (let oy = -rad; oy <= rad; oy++) for (let ox = -rad; ox <= rad; ox++) {
@@ -359,13 +440,14 @@
       }
     }
 
-    // 6) Rivers / Ponds & Waterfall edges (avoiding roads & base centers)
+    // 8) Winding Rivers / Ponds & Waterfall edges (avoiding roads & base plateaus)
     const p1Start = { gx: OX + b1x * MC + 2, gy: OY + b1y * MC + 2 };
     const p2Start = { gx: COLS - 1 - p1Start.gx, gy: ROWS - 1 - p1Start.gy };
-    for (let rIdx = 0; rIdx < 2; rIdx++) {
-      let wx = OX + (26 + Math.floor(rng() * 34)) * MC, wy = OY + (10 + Math.floor(rng() * 38)) * MC;
+    const riverCount = 1 + Math.floor(rng() * 2);
+    for (let rIdx = 0; rIdx < riverCount; rIdx++) {
+      let wx = OX + (22 + Math.floor(rng() * 42)) * MC, wy = OY + (10 + Math.floor(rng() * 40)) * MC;
       const ang0 = rng() * Math.PI * 2;
-      for (let s = 0; s < 28; s++) {
+      for (let s = 0; s < 30; s++) {
         const a = ang0 + Math.sin(s * 0.35) * 0.9;
         wx += Math.cos(a) * 3.2; wy += Math.sin(a) * 3.2;
         const gx = Math.round(wx), gy = Math.round(wy);
@@ -382,7 +464,7 @@
       }
     }
 
-    // 7) Monuments (mapTowers) — >= 80% buildable flat land in their 12x12 capture AOE
+    // 9) Monuments (mapTowers) — >= 80% buildable flat land in their 12x12 capture AOE
     const towers = [];
     const towerOk = (gx, gy) => {
       if (gx < 10 || gx >= COLS - 14 || gy < 10 || gy >= ROWS - 14) return false;
@@ -397,21 +479,20 @@
         if (x >= gx && x < gx + 4 && y >= gy && y < gy + 4) continue;
         if (land[y]?.[x] && !water[y][x] && !rocks[y][x] && heights[y][x] === baseH) validRing++;
       }
-      return validRing >= 103; // >= 80% of 128 AOE tiles!
+      return validRing >= 103; // >= 80% of 128 AOE tiles
     };
     const addTowerPair = (gx, gy) => {
       const mx = COLS - 4 - gx, my = ROWS - 4 - gy;
-      if (!towerOk(gx, gy)) return false;
-      if (Math.hypot(gx - mx, gy - my) < 26) return false;
+      if (!towerOk(gx, gy) || Math.hypot(gx - mx, gy - my) < 26) return false;
       towers.push({ gx, gy, w:4, h:4 }, { gx:mx, gy:my, w:4, h:4 });
       return true;
     };
     for (const isl of islands.slice(0, 1)) addTowerPair(OX + isl.mx * MC - 2, OY + isl.my * MC - 2);
-    for (let tries = 0; tries < 240 && towers.length < 10; tries++) {
-      addTowerPair(18 + Math.floor(rng() * (COLS / 2 - 20)), 14 + Math.floor(rng() * (ROWS - 28)));
+    for (let tries = 0; tries < 280 && towers.length < 10; tries++) {
+      addTowerPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
     }
 
-    // 8) Gold Veins (3x3) & Rock/Prop Clusters
+    // 10) Gold Veins (3x3) & Rock/Prop Clusters
     const veins = [];
     const veinOk = (gx, gy) => {
       if (gx < 8 || gx >= COLS - 12 || gy < 8 || gy >= ROWS - 12) return false;
@@ -438,11 +519,10 @@
       addVeinPair(OX + isl.mx * MC + 4, OY + isl.my * MC - 2);
     }
     for (let tries = 0; tries < 280 && veins.length < 16; tries++) {
-      addVeinPair(16 + Math.floor(rng() * (COLS / 2 - 16)), 14 + Math.floor(rng() * (ROWS - 28)));
+      addVeinPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
     }
 
-    // Rocks / Tree / Ruin Prop clusters (keep clear of bases, roads, veins, and monument 80% rings)
-    for (let tries = 0; tries < 70 && rocks; tries++) {
+    for (let tries = 0; tries < 85; tries++) {
       const rx = 14 + Math.floor(rng() * (COLS / 2 - 14)), ry = 12 + Math.floor(rng() * (ROWS - 24));
       const rw = 2 + Math.floor(rng() * 3) * 2, rh = 2 + Math.floor(rng() * 3) * 2;
       if (Math.hypot(rx - p1Start.gx, ry - p1Start.gy) < 22) continue;
