@@ -246,28 +246,6 @@
     const heights = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
     const depths = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
 
-    const setMSym = (mx, my, h = 2, d = 2) => {
-      for (const [x, y] of [[mx, my], [MW - 1 - mx, MH - 1 - my]]) {
-        if (x >= 1 && x < MW - 1 && y >= 1 && y < MH - 1) { mLand[y][x] = true; mHeight[y][x] = h; mDepth[y][x] = d; }
-      }
-    };
-    const stampMRect = (cx, cy, rx, ry, h = 2) => {
-      for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) {
-        setMSym(x, y, h, 2 + Math.floor(rng() * 3));
-      }function generateProceduralMap(seed) {
-    const rng = mulberry32(seed | 0);
-    const MC = 4, OX = 3, OY = 2, MW = 91, MH = 60;
-    const mLand = Array.from({ length: MH }, () => Array(MW).fill(false));
-    const mHeight = Array.from({ length: MH }, () => Array(MW).fill(2));
-    const mDepth = Array.from({ length: MH }, () => Array(MW).fill(2));
-
-    const land = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-    const rocks = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-    const water = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-    const roads = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-    const heights = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
-    const depths = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
-
     // Smooth 180-degree point-symmetric 2D value noise
     const makeSymNoise = (cell) => {
       const gw = Math.ceil(MW / cell) + 2, gh = Math.ceil(MH / cell) + 2;
@@ -817,7 +795,6 @@
   }
   function recomputeFlow() { flow[1] = buildFlow(2); flow[2] = buildFlow(1); }
 // === END OF PART 1 ===
-
 // === PART 2 OF 2 ===
   const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o.id !== b.id && rectsNear(b, o, 2) && (!fn || fn(o)));
 
