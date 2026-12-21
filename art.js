@@ -305,8 +305,8 @@ window.ART = (() => {
       const hPx = southVoid ? Math.max(minWallPx, hangD + z * ELEV_PX) : (z - southZ) * ELEV_PX;
       const w = drawCubeWalls(g, col, r, 2, yOff, hPx, sw && (southVoid || z - southZ >= 1), southVoid);
       if (w) {
-        if (sw && (southVoid || z - southZ >= 1)) w.drawLeft('#28748a', '#143c4a', '#67e8f9');
-        else w.drawLeft('#4a3528', '#221712', '#467a57');
+        if (sw && (southVoid || z - southZ >= 1)) w.drawLeft('#5c93a2', '#143c4a', '#67e8f9');
+        else w.drawLeft('#b18783', '#221712', '#467a57');
       }
     }
     if (eastVoid || z > eastZ) {
@@ -370,7 +370,7 @@ window.ART = (() => {
           const nearLand = (land[r]?.[col - 4] || land[r]?.[col + 4] || land[r - 4]?.[col] || land[r + 4]?.[col]);
           if (nearLand && hash(col * 17.3, r * 11.9) > 0.945) {
             const dz = 10 + Math.floor(hash(col, r) * 14);
-            drawIsoBox(g, col + 0.35, r + 0.35, 1.3, 1.3, dz, '#3d7054', '#4a3528', '#634736', '#221712');
+            drawIsoBox(g, col + 0.35, r + 0.35, 1.3, 1.3, dz, '#55938f', '#b08983', '#634736', '#221712');
           }
           continue;
         }
