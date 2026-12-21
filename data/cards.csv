@@ -32,9 +32,10 @@ eclipse_titan,Eclipse Colossus,unit,titan,0,,,,,eclipse,1,,,,,,,,,,,,1,1,0,0,1,e
 frost_nova,Glacial Cataclysm,spell,spell,0,,,,,,,,,40,,,135,,,5.5,1,damage+draw,0,1,0,0,1,frost_nova,RARE: Freeze foes in an area. Draw 1 card.,,
 chronomancer,Time Weaver,spell,spell,0,,,,,,,,,,,,150,8,,,,chrono,0,1,0,0,1,chronomancer,RARE: Resets Producers & +60% haste in area!,,
 sanctum,Blossom Sanctum,building,support,0,4,4,380,,,,,,,,,,,,,,,0,1,0,0,1,sanctum,RARE 4×4: Big AoE heal + buffs adj. +35% Dmg!,,
-monolith,Void Monolith,building,support,0,4,4,420,,,,,250,42,0.65,24,,,,,,0,1,0,0,1,monolith,RARE 4×4: Rapid arcane splash obelisk!,,
+monolith,Void Monolith,building,support,0,4,4,420,,,,,250,42,0.65,24,,,,,,0,1,0,0,1,monolith,RARE 4×4: Rapid arcane splash obelisk!,,,
 midas,Midas Vault,building,econ,0,3,3,300,3.8,,,,,,,,,,,,,,0,1,0,0,1,midas,RARE 3×3: Generates +3.8g/s anywhere!,,
 changeofheart,Change of Heart,spell,spell,110,,,,,,,,,,,,36,9,,,,convert,0,0,0,7,0,change,Briefly gain control of units in an area.,,
 wizardhome,Wizard's Tower,building,barracks,165,5,4,370,,wizard,1,13,,,,,,,,,,,0,0,0,6,0,wizardhome,5×4: Summons powerful wizards.,,
 hauntedtree,Haunted Tree,building,barracks,165,3,3,250,,ghost,2,11,,,,,,,,,,,0,0,0,6,0,hauntedtree,Conjures exploding ghosts.,,
 shadowdragon,Shadow Dragon,unit,titan,195,,,,,shadowdragon,1,,,,,,,,,,,,1,0,0,1,0,shadowdragon,TITAN: Flying.,,
+hammerofdawn,Hammer of Dawn,spell,spell,200,,,,,,,,,777,,,150,,,,,damage+crater,0,0,3,1,0,barrage,Call down God's wrath.,1,100
