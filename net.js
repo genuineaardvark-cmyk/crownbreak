@@ -1,7 +1,7 @@
-// net.js — WebSocket PvP Client Drop-In (Matches server.js)
+// net.js — WebSocket PvP Client (JSON + Binary ArrayBuffer Support)
 window.NET = (() => {
   let ws = null, role = null, roomCode = '';
-  let handlers = { onConnected:()=>{}, onData:()=>{}, onClose:()=>{}, onStatus:()=>{}, onCode:()=>{} };
+  let handlers = { onConnected:()=>{}, onData:()=>{}, onBinary:()=>{}, onClose:()=>{}, onStatus:()=>{}, onCode:()=>{} };
 
   function setHandlers(h) { handlers = { ...handlers, ...h }; }
   function isActive() { return !!(ws && ws.readyState === 1); }
@@ -22,9 +22,14 @@ window.NET = (() => {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     handlers.onStatus('Connecting to server...');
     ws = new WebSocket(`${proto}//${location.host}`);
+    ws.binaryType = 'arraybuffer';
 
     ws.onopen = () => ws.send(JSON.stringify(firstMsg));
     ws.onmessage = (e) => {
+      if (e.data instanceof ArrayBuffer) {
+        handlers.onBinary(e.data);
+        return;
+      }
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'HOSTED') {
@@ -62,9 +67,14 @@ window.NET = (() => {
   }
   function send(msg, droppable = false) {
     if (!ws || ws.readyState !== 1) return;
-    if (droppable && ws.bufferedAmount > 48000) return;
+    if (droppable && ws.bufferedAmount > 262144) return;
     ws.send(JSON.stringify(droppable ? { ...msg, _drop: 1 } : msg));
   }
+  function sendBinary(buf, droppable = true) {
+    if (!ws || ws.readyState !== 1) return;
+    if (droppable && ws.bufferedAmount > 262144) return;
+    ws.send(buf);
+  }
 
-  return { setHandlers, host, join, close, send, isActive, getRole, getCode };
+  return { setHandlers, host, join, close, send, sendBinary, isActive, getRole, getCode };
 })();

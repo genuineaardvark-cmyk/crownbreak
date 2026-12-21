@@ -1,4 +1,4 @@
-// server.js — Serves Game + Assets + CSV Data & Relays PvP Room Traffic over WebSockets
+// server.js — Serves Game + Assets + CSV Data & Relays PvP Room Traffic (JSON + Binary)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +21,7 @@ const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
   const rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, '');
   const full = path.resolve(ROOT, rel);
-  if (!full.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+  if (full !== ROOT && !full.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end(); return; }
 
   fs.readFile(full, (err, data) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
@@ -34,7 +34,7 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server });
-const rooms = new Map(); // code -> { host: ws, guest: ws | null }
+const rooms = new Map();
 
 function sendJson(ws, obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -44,7 +44,18 @@ wss.on('connection', (ws) => {
   ws.roomCode = null;
   ws.role = null;
 
-  ws.on('message', (raw) => {
+  ws.on('message', (raw, isBinary) => {
+    if (isBinary) {
+      const rm = ws.roomCode ? rooms.get(ws.roomCode) : null;
+      if (!rm) return;
+      const target = ws.role === 'host' ? rm.guest : rm.host;
+      if (target && target.readyState === 1) {
+        if (target.bufferedAmount > 262144) return;
+        target.send(raw, { binary: true });
+      }
+      return;
+    }
+
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
 
@@ -71,12 +82,11 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // Relay game packets between host and guest
     const rm = ws.roomCode ? rooms.get(ws.roomCode) : null;
     if (!rm) return;
     const target = ws.role === 'host' ? rm.guest : rm.host;
     if (target && target.readyState === 1) {
-      if (msg._drop && target.bufferedAmount > 65536) return;
+      if (msg._drop && target.bufferedAmount > 262144) return;
       target.send(raw.toString());
     }
   });
