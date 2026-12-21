@@ -936,7 +936,7 @@
     }
   }
 
-// === PART 3 OF 3 ===
+
   function deployCard(owner, cardId, wx, wy, exactGx = null, exactGy = null) {
     const c = CARDS[cardId]; if (!c) return false;
     if (c.kind === 'building') {
@@ -1455,6 +1455,6 @@
         if (tgtB) { state.stone[ow] -= 2; tgtB.hp = Math.min(tgtB.maxHp, tgtB.hp + 18); addRing(tgtB.x, tgtB.y, Math.max(tgtB.w, tgtB.h) * 0.5, '#cbd5e1'); }
       }
     }
-// === END OF PART 2 OF 3 ===
+
 
 
