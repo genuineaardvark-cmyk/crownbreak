@@ -1,6 +1,6 @@
-// game.js — Seeded Procedural 3D Cubed Maps, Height/Ramp Physics, 1500-Unit Spatial Hash & Binary PvP, Drop-In, Total Freeze
+// game.js — Procedural 3D Cubed Maps, Destructible Terrain, 1500-Unit Spatial Hash & Binary PvP, Drop-In, Freeze Cube, Chain Lightning
 (() => {
-  const TILE = 20, SOFT_HAND = 5, MAX_HAND = 15, DRAW_INT = 4.0, ELEV_PX = (window.ART && ART.ELEV_PX) || 7;
+  const TILE = 20, SOFT_HAND = 15, MAX_HAND = 15, DRAW_INT = 4.0, ELEV_PX = (window.ART && ART.ELEV_PX) || 7;
   let COLS = 370, ROWS = 244, WW = COLS * TILE, WH = ROWS * TILE;
   const cvs = document.getElementById('game'), ctx = cvs.getContext('2d');
 
@@ -59,7 +59,6 @@
   const getHeight = (gx, gy) => (state?.heights && gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) ? state.heights[gy][gx] : 0;
 
   function isoPos(gx, gy, z = 0) {
-    if (ART.gridToIso.length >= 3) return ART.gridToIso(gx, gy, z);
     const p = ART.gridToIso(gx, gy);
     return { x: p.x, y: p.y - z * ELEV_PX };
   }
@@ -122,7 +121,8 @@
         onDeath: r.onDeath || (r.id === 'dryad' ? 'heal_killer' : ''),
         onDeathVal: numVal(r.onDeathVal, r.id === 'dryad' ? 40 : 0),
         onDeathRad: numVal(r.onDeathRad, r.id === 'dryad' ? 130 : 85),
-        burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0)
+        burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0),
+        chain: numVal(r.chain, 0), chainRange: numVal(r.chainRange, 130), chainMult: numVal(r.chainMult, 0.75)
       };
       UNIT_NAMES[r.id] = r.name || r.id;
     }
@@ -132,6 +132,7 @@
       STRUCTURES[r.id] = {
         id: r.id, name: r.name || r.id, bType: r.bType || 'support', w: numVal(r.w, 2), h: numVal(r.h, 2), hp: numVal(r.hp, 200),
         income: numVal(r.income, 0), wheatIncome: numVal(r.wheatIncome, 0), stoneIncome: numVal(r.stoneIncome, 0),
+        drawSpd: numVal(r.drawSpd, 0), opDrawSlow: numVal(r.opDrawSlow, 0),
         unit: r.unit || '', count: Math.max(1, Math.floor(numVal(r.count, 1))),
         interval: r.interval !== '' ? Math.max(0.5, numVal(r.interval, 8.0)) : 0,
         range: numVal(r.range, 0), dmg: numVal(r.dmg, 0), cd: Math.max(0.1, numVal(r.cd, 1.0)), splash: numVal(r.splash, 0),
@@ -140,7 +141,8 @@
         tauntRadius: numVal(r.tauntRadius, 0), veinHalf: boolVal(r.veinHalf),
         workerUnit: r.workerUnit || '', workerCount: Math.max(1, Math.floor(numVal(r.workerCount, 1))),
         sprite: r.sprite || r.id, projColor: r.projColor || '', projSize: numVal(r.projSize, 0), projSpd: numVal(r.projSpd, 0),
-        burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0)
+        burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0),
+        chain: numVal(r.chain, 0), chainRange: numVal(r.chainRange, 130), chainMult: numVal(r.chainMult, 0.75)
       };
     }
 
@@ -169,6 +171,9 @@
       if (r.spellEffect) card.spellEffect = r.spellEffect;
       if (r.burnDps !== '') card.burnDps = numVal(r.burnDps, 0);
       if (r.burnDur !== '') card.burnDur = numVal(r.burnDur, 0);
+      if (r.chain !== '') card.chain = numVal(r.chain, 0); else if (sDef && sDef.chain) card.chain = sDef.chain;
+      if (r.chainRange !== '') card.chainRange = numVal(r.chainRange, 130); else if (sDef && sDef.chainRange) card.chainRange = sDef.chainRange;
+      if (r.chainMult !== '') card.chainMult = numVal(r.chainMult, 0.75); else if (sDef && sDef.chainMult) card.chainMult = sDef.chainMult;
       if (boolVal(r.titan)) card.titan = true;
       if (boolVal(r.rare)) card.rare = true;
       card.sprite = r.sprite || sDef?.sprite || (card.kind === 'unit' && card.unit ? (UNITS[card.unit]?.sprite || card.unit) : card.id);
@@ -179,6 +184,7 @@
           id: structId, name: card.name, bType: card.bType, w: card.w || 2, h: card.h || 2, hp: card.hp || 200,
           income: card.income || 0, wheatIncome: numVal(r.wheatIncome, structId === 'farm' ? 0.8 : (structId === 'estate' ? 2.0 : 0)),
           stoneIncome: numVal(r.stoneIncome, structId === 'quarry' ? 1.6 : 0),
+          drawSpd: numVal(r.drawSpd, 0), opDrawSlow: numVal(r.opDrawSlow, 0),
           unit: card.unit || '', count: card.count || 1, interval: card.interval || 0,
           range: card.range || 0, dmg: card.dmg || 0, cd: card.cd || 1.0, splash: card.splash || 0,
           healPerSec: structId === 'sanctum' ? 20 : (structId === 'shrine' ? 11 : 0),
@@ -189,7 +195,8 @@
           workerUnit: structId === 'forge' ? 'blacksmith' : (structId === 'quarry' ? 'miner' : ((structId === 'farm' || structId === 'estate') ? 'farmer' : '')),
           workerCount: structId === 'forge' ? 1 : (structId === 'quarry' ? 2 : 3), sprite: card.sprite,
           projColor: r.projColor || '', projSize: numVal(r.projSize, 0), projSpd: numVal(r.projSpd, 0),
-          burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0)
+          burnDps: numVal(r.burnDps, 0), burnDur: numVal(r.burnDur, 0),
+          chain: numVal(r.chain, 0), chainRange: numVal(r.chainRange, 130), chainMult: numVal(r.chainMult, 0.75)
         };
       }
       const sq = Math.max(0, Math.floor(numVal(r.starterQty, 0)));
@@ -246,7 +253,6 @@
     const heights = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
     const depths = Array.from({ length: ROWS }, () => Array(COLS).fill(2));
 
-    // Smooth 180-degree point-symmetric 2D value noise
     const makeSymNoise = (cell) => {
       const gw = Math.ceil(MW / cell) + 2, gh = Math.ceil(MH / cell) + 2;
       const g = Array.from({ length: gh }, () => Array.from({ length: gw }, () => rng()));
@@ -269,38 +275,24 @@
       }
     };
     const stampMRect = (cx, cy, rx, ry, h = 2) => {
-      for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) {
-        setMSym(x, y, h, 2 + Math.floor(rng() * 3));
-      }
+      for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) setMSym(x, y, h, 2 + Math.floor(rng() * 3));
     };
 
-    // Archetype & void target: ~78% lush/medium void, ~22% dramatic high-void sky islands
-    const arch = Math.floor(rng() * 4);
-    const highVoid = rng() < 0.22;
+    const arch = Math.floor(rng() * 4), highVoid = rng() < 0.22;
     const voidThresh = highVoid ? (0.50 + rng() * 0.06) : (arch === 0 ? 0.32 : arch === 1 ? 0.36 : arch === 2 ? 0.40 : 0.43) + rng() * 0.05;
+    const b1x = 12 + Math.floor(rng() * 7), b1y = 14 + Math.floor(rng() * 32);
 
-    // Varied base positions (top-left, mid-left, or bottom-left mirrored 180°)
-    const b1x = 12 + Math.floor(rng() * 7);
-    const b1y = 14 + Math.floor(rng() * 32);
-
-    // 1) Base Noise Landmass shaped by Archetype
     for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
       const nx = Math.abs(x - MW / 2) / (MW * 0.48), ny = Math.abs(y - MH / 2) / (MH * 0.48);
       const edgeFalloff = Math.max(0, (nx * nx + ny * ny - 0.72) * 0.55);
       let score = symNoise(x, y) - edgeFalloff;
-      if (arch === 1) { // Twin peninsulas + central hub
-        const dc = Math.hypot((x - MW / 2) / 16, (y - MH / 2) / 13);
-        if (dc < 1.1) score += (1.1 - dc) * 0.25;
-      } else if (arch === 2) { // Chunkier archipelago clusters
-        score += (nMid(x, y) - 0.5) * 0.14;
-      }
+      if (arch === 1) { const dc = Math.hypot((x - MW / 2) / 16, (y - MH / 2) / 13); if (dc < 1.1) score += (1.1 - dc) * 0.25; }
+      else if (arch === 2) score += (nMid(x, y) - 0.5) * 0.14;
       if (score >= voidThresh) setMSym(x, y, 2, 1 + Math.floor(rng() * 3));
     }
 
-    // 2) Guaranteed Base Plateaus
     stampMRect(b1x, b1y, 4, 4, 2);
 
-    // 3) Varied Winding Lanes & Long Highways
     const roadPts = [];
     const carveCorridor = (x0, y0, x1, y1, amp, ph, rad) => {
       const steps = 40, pts = [];
@@ -316,18 +308,13 @@
       roadPts.push(pts);
     };
 
-    const wpTopY = 9 + Math.floor(rng() * 10);
-    const wpMidY = Math.round(MH / 2 + (rng() - 0.5) * 14);
-    const wpMidX = Math.round(MW * (0.36 + rng() * 0.12));
-    const laneW = highVoid ? 2 : 3;
-
-    // Main flank route + central diagonal route + cross-link
+    const wpTopY = 9 + Math.floor(rng() * 10), wpMidY = Math.round(MH / 2 + (rng() - 0.5) * 14);
+    const wpMidX = Math.round(MW * (0.36 + rng() * 0.12)), laneW = highVoid ? 2 : 3;
     carveCorridor(b1x, b1y, wpMidX, wpTopY, 2.5, rng() * 6, laneW);
     carveCorridor(wpMidX, wpTopY, MW - 1 - b1x, MH - 1 - b1y, 2.8, rng() * 6, laneW);
     carveCorridor(b1x, b1y, Math.floor(MW / 2), wpMidY, 3.2, rng() * 6, laneW);
     carveCorridor(wpMidX, wpTopY + 2, wpMidX + Math.floor((rng() - 0.5) * 8), MH - 1 - wpTopY - 2, 2.0, rng() * 6, 2);
 
-    // 4) Ensure 1-2 Big Buildable Isolated Islands when void exists
     const islands = [];
     for (let tries = 0; tries < 60 && islands.length < 2; tries++) {
       const ix = 16 + Math.floor(rng() * 30), iy = 7 + Math.floor(rng() * (MH - 14));
@@ -336,44 +323,36 @@
         if (y < 2 || y >= MH - 2 || x < 2 || x >= MW - 2 || mLand[y]?.[x]) { clear = false; break; }
       }
       if (!clear) continue;
-      stampMRect(ix, iy, 2 + Math.floor(rng() * 2), 2, 2); // 20x20 to 28x20 tiles!
+      stampMRect(ix, iy, 2 + Math.floor(rng() * 2), 2, 2);
       islands.push({ mx: ix, my: iy }, { mx: MW - 1 - ix, my: MH - 1 - iy });
     }
 
-    // 5) Connected-Component Flood Fill: Keep Mainland + Big Islands (>= 20 macros = ~18x18+ tiles), prune tiny crumbs
-    const compId = Array.from({ length: MH }, () => Array(MW).fill(-1));
-    const compCells = [];
+    const compId = Array.from({ length: MH }, () => Array(MW).fill(-1)), compCells = [];
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!mLand[y][x] || compId[y][x] !== -1) continue;
-      const cid = compCells.length, q = [[x, y]];
-      compId[y][x] = cid;
+      const cid = compCells.length, q = [[x, y]]; compId[y][x] = cid;
       for (let qi = 0; qi < q.length; qi++) {
         const [cx, cy] = q[qi];
         for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
           const nx = cx + dx, ny = cy + dy;
-          if (nx >= 0 && nx < MW && ny >= 0 && ny < MH && mLand[ny][nx] && compId[ny][nx] === -1) {
-            compId[ny][nx] = cid; q.push([nx, ny]);
-          }
+          if (nx >= 0 && nx < MW && ny >= 0 && ny < MH && mLand[ny][nx] && compId[ny][nx] === -1) { compId[ny][nx] = cid; q.push([nx, ny]); }
         }
       }
       compCells.push(q);
     }
     const p1Cid = compId[b1y][b1x], p2Cid = compId[MH - 1 - b1y][MW - 1 - b1x];
     for (let cid = 0; cid < compCells.length; cid++) {
-      if (cid === p1Cid || cid === p2Cid) continue;
-      if (compCells[cid].length < 20) {
+      if (cid !== p1Cid && cid !== p2Cid && compCells[cid].length < 20) {
         for (const [cx, cy] of compCells[cid]) mLand[cy][cx] = false;
       }
     }
 
-    // 6) Organic High-Ground Plateaus (z=4) & Wide Walkable Ramps (z=3)
     const elevThresh = 0.62 + rng() * 0.08;
     for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
       if (!mLand[y][x]) continue;
       if (Math.hypot(x - b1x, y - b1y) < 7 || Math.hypot(x - (MW - 1 - b1x), y - (MH - 1 - b1y)) < 7) continue;
       if (nElev(x, y) >= elevThresh) { mHeight[y][x] = 4; mDepth[y][x] = 3; }
     }
-    // Smooth 1-block elevation spikes & add z=3 ramps along plateau borders
     for (let y = 2; y < MH - 2; y++) for (let x = 2; x < MW - 2; x++) {
       if (!mLand[y][x] || mHeight[y][x] !== 4) continue;
       let same = 0;
@@ -386,25 +365,20 @@
       if (adjHigh && ((x + y) % 5 === 0 || (x % 6 === 0 && y % 6 <= 1))) setMSym(x, y, 3, 2);
     }
 
-    // Expand macro-cubes to tile grid
     for (let my = 0; my < MH; my++) for (let mx = 0; mx < MW; mx++) {
       if (!mLand[my][mx]) continue;
       for (let dy = 0; dy < MC; dy++) for (let dx = 0; dx < MC; dx++) {
         const gx = OX + mx * MC + dx, gy = OY + my * MC + dy;
-        if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) {
-          land[gy][gx] = true; heights[gy][gx] = mHeight[my][mx]; depths[gy][gx] = mDepth[my][mx];
-        }
+        if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) { land[gy][gx] = true; heights[gy][gx] = mHeight[my][mx]; depths[gy][gx] = mDepth[my][mx]; }
       }
     }
 
-    // 7) Long Continuous Roads (+12% move speed) & smooth z=3 ramps wherever roads climb plateaus
     const paintRoadSym = (gx, gy, rad = 2) => {
       for (const [cx, cy] of [[gx, gy], [COLS - 1 - gx, ROWS - 1 - gy]]) {
         for (let oy = -rad; oy <= rad; oy++) for (let ox = -rad; ox <= rad; ox++) {
           const x = cx + ox, y = cy + oy;
           if (x >= 2 && x < COLS - 2 && y >= 2 && y < ROWS - 2 && land[y][x]) {
-            roads[y][x] = true;
-            if (heights[y][x] === 4) heights[y][x] = 3;
+            roads[y][x] = true; if (heights[y][x] === 4) heights[y][x] = 3;
           }
         }
       }
@@ -418,7 +392,6 @@
       }
     }
 
-    // 8) Winding Rivers / Ponds & Waterfall edges (avoiding roads & base plateaus)
     const p1Start = { gx: OX + b1x * MC + 2, gy: OY + b1y * MC + 2 };
     const p2Start = { gx: COLS - 1 - p1Start.gx, gy: ROWS - 1 - p1Start.gy };
     const riverCount = 1 + Math.floor(rng() * 2);
@@ -426,23 +399,20 @@
       let wx = OX + (22 + Math.floor(rng() * 42)) * MC, wy = OY + (10 + Math.floor(rng() * 40)) * MC;
       const ang0 = rng() * Math.PI * 2;
       for (let s = 0; s < 30; s++) {
-        const a = ang0 + Math.sin(s * 0.35) * 0.9;
-        wx += Math.cos(a) * 3.2; wy += Math.sin(a) * 3.2;
+        const a = ang0 + Math.sin(s * 0.35) * 0.9; wx += Math.cos(a) * 3.2; wy += Math.sin(a) * 3.2;
         const gx = Math.round(wx), gy = Math.round(wy);
         if (Math.hypot(gx - p1Start.gx, gy - p1Start.gy) < 22 || Math.hypot(gx - p2Start.gx, gy - p2Start.gy) < 22) continue;
         for (const [cx, cy] of [[gx, gy], [COLS - 1 - gx, ROWS - 1 - gy]]) {
           for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
             const x = cx + ox, y = cy + oy;
             if (x >= 2 && x < COLS - 2 && y >= 2 && y < ROWS - 2 && land[y][x] && !roads[y][x] && ox * ox + oy * oy <= 5) {
-              water[y][x] = true;
-              if (heights[y][x] >= 2) heights[y][x] = Math.max(0, heights[y][x] - 1);
+              water[y][x] = true; if (heights[y][x] >= 2) heights[y][x] = Math.max(0, heights[y][x] - 1);
             }
           }
         }
       }
     }
 
-    // 9) Monuments (mapTowers) — >= 80% buildable flat land in their 12x12 capture AOE
     const towers = [];
     const towerOk = (gx, gy) => {
       if (gx < 10 || gx >= COLS - 14 || gy < 10 || gy >= ROWS - 14) return false;
@@ -457,7 +427,7 @@
         if (x >= gx && x < gx + 4 && y >= gy && y < gy + 4) continue;
         if (land[y]?.[x] && !water[y][x] && !rocks[y][x] && heights[y][x] === baseH) validRing++;
       }
-      return validRing >= 103; // >= 80% of 128 AOE tiles
+      return validRing >= 103;
     };
     const addTowerPair = (gx, gy) => {
       const mx = COLS - 4 - gx, my = ROWS - 4 - gy;
@@ -466,11 +436,8 @@
       return true;
     };
     for (const isl of islands.slice(0, 1)) addTowerPair(OX + isl.mx * MC - 2, OY + isl.my * MC - 2);
-    for (let tries = 0; tries < 280 && towers.length < 10; tries++) {
-      addTowerPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
-    }
+    for (let tries = 0; tries < 280 && towers.length < 10; tries++) addTowerPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
 
-    // 10) Gold Veins (3x3) & Rock/Prop Clusters
     const veins = [];
     const veinOk = (gx, gy) => {
       if (gx < 8 || gx >= COLS - 12 || gy < 8 || gy >= ROWS - 12) return false;
@@ -489,16 +456,9 @@
       veins.push({ gx, gy, w:3, h:3 }, { gx:mx, gy:my, w:3, h:3 });
       return true;
     };
-    for (let tries = 0; tries < 60 && veins.length < 4; tries++) {
-      addVeinPair(p1Start.gx - 18 + Math.floor(rng() * 36), p1Start.gy - 28 + Math.floor(rng() * 56));
-    }
-    for (const isl of islands) {
-      if (veins.length >= 16) break;
-      addVeinPair(OX + isl.mx * MC + 4, OY + isl.my * MC - 2);
-    }
-    for (let tries = 0; tries < 280 && veins.length < 16; tries++) {
-      addVeinPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
-    }
+    for (let tries = 0; tries < 60 && veins.length < 4; tries++) addVeinPair(p1Start.gx - 18 + Math.floor(rng() * 36), p1Start.gy - 28 + Math.floor(rng() * 56));
+    for (const isl of islands) { if (veins.length >= 16) break; addVeinPair(OX + isl.mx * MC + 4, OY + isl.my * MC - 2); }
+    for (let tries = 0; tries < 280 && veins.length < 16; tries++) addVeinPair(14 + Math.floor(rng() * (COLS / 2 - 14)), 14 + Math.floor(rng() * (ROWS - 28)));
 
     for (let tries = 0; tries < 85; tries++) {
       const rx = 14 + Math.floor(rng() * (COLS / 2 - 14)), ry = 12 + Math.floor(rng() * (ROWS - 24));
@@ -518,8 +478,7 @@
 
     return { cols: COLS, rows: ROWS, land, rocks, water, roads, heights, depths, veins, towers, p1: p1Start, p2: p2Start };
   }
-
-  function resizeCanvas() {
+function resizeCanvas() {
     const wrap = document.getElementById('wrap');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     viewW = wrap.clientWidth || 1200; viewH = wrap.clientHeight || 600;
@@ -626,7 +585,7 @@
       income: { 1: 0.6, 2: pvpMode ? 0.6 : prof.baseInc },
       wheat: { 1: 0, 2: 0 }, wheatInc: { 1: 0, 2: 0 },
       stone: { 1: 0, 2: 0 }, stoneInc: { 1: 0, 2: 0 }, stoneTick: 0,
-      towerBonus: { 1: 0, 2: 0 }, peaceful: { 1: false, 2: false },
+      towerBonus: { 1: 0, 2: 0 }, peaceful: { 1: false, 2: false }, drawMult: { 1: 1, 2: 1 },
       bonuses: {
         1:{ dmg:1, gold:1, siege:1, spawn:1, move:1, armor:0, hpMult:1, atkSpd:1, range:1, regen:0, drawSpd:1, overheal:0, bounty:1, thorns:0 },
         2:{ dmg:1, gold:1, siege:1, spawn:1, move:1, armor:0, hpMult:1, atkSpd:1, range:1, regen:0, drawSpd:1, overheal:0, bounty:1, thorns:0 }
@@ -736,8 +695,6 @@
   function canPlace(owner, structId, gx, gy) {
     const c = getStructDef(structId); if (!c) return { ok:false };
     const w = c.w || 2, h = c.h || 2, foot = { gx, gy, w, h };
-    const hit = getBldgAt(gx, gy) || getBldgAt(gx + Math.floor(w/2), gy + Math.floor(h/2));
-    if (hit && hit.owner === owner && hit.cardId === structId) return { ok:true, upg:true, target:hit };
     const baseH = getHeight(gx, gy);
     for (let y = gy; y < gy + h; y++) for (let x = gx; x < gx + w; x++) {
       if (isBlocked(x, y) || isWater(x, y) || getTowerAt(x, y) || getBldgAt(x, y)) return { ok:false };
@@ -752,14 +709,7 @@
     const c = getStructDef(structId); if (!c) return false;
     const chk = canPlace(owner, structId, gx, gy);
     if (!chk.ok) return false;
-    if (chk.upg) {
-      const b = chk.target, add = Math.round((c.hp || 200) * 0.45);
-      b.lvl++; b.maxHp += add; b.hp = Math.min(b.maxHp, b.hp + add + 60);
-      addText(b.x, b.y, `LVL ${b.lvl}!`, '#f5c451');
-      if (!free) sfxAt('levelup', b.x, b.y);
-      return true;
-    }
-    const w = c.w || 2, h = c.h || 2, cx = (gx+w/2)*TILE, cy = (gy+h/2)*TILE, hp = c.hp || 200;
+    const w = c.w || 2, h = c.h || 2, cx = (gx + w / 2) * TILE, cy = (gy + h / 2) * TILE, hp = c.hp || 200;
     const bObj = {
       id: state.nextId++, owner, cardId: structId, gx, gy, w, h, x: cx, y: cy, lvl: 1, hp, maxHp: hp, oh: 0,
       timer: c.interval ? c.interval * 0.35 : 0, atkCd: 0,
@@ -794,11 +744,9 @@
     return dist;
   }
   function recomputeFlow() { flow[1] = buildFlow(2); flow[2] = buildFlow(1); }
-// === END OF PART 1 ===
-// === PART 2 OF 2 ===
+
   const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o.id !== b.id && rectsNear(b, o, 2) && (!fn || fn(o)));
 
-  // Spatial Hash Grid for O(N) separation & target scanning (1,000-1,500+ units)
   const SH_CELL = 80;
   let shCols = 0, shRows = 0, shBuckets = [];
   function buildSpatialGrid() {
@@ -883,7 +831,110 @@
     if (attOwner === 1 || attOwner === 2) u.burnOwner = attOwner;
   }
 
-  function deployCard(owner, cardId, wx, wy, exactGx = null, exactGy = null) {
+  const addRing = (x, y, r, color, netEv = true, fill = null, dur = 0.45) => {
+    state.effects.push({ type:'ring', x, y, r, color, fill, t:0, dur });
+    if (netEv && pvpMode === 'host' && netEvents.length < 32) {
+      netEvents.push({ t:'ring', x:Math.round(x), y:Math.round(y), r, col:color, ...(fill ? { f:fill, d:dur } : {}) });
+    }
+  };
+  const addText = (x, y, text, color, netEv = true) => {
+    state.effects.push({ type:'text', x, y, text, color, t:0, dur:1.0 });
+    if (netEv && pvpMode === 'host') netEvents.push({ t:'txt', x:Math.round(x), y:Math.round(y), s:text, col:color });
+  };
+  const addBolt = (x1, y1, x2, y2, color = '#67e8f9', netEv = true) => {
+    if (state.effects.length < 180) state.effects.push({ type:'bolt', x1, y1, x2, y2, color, t:0, dur:0.22 });
+    if (netEv && pvpMode === 'host' && netEvents.length < 36) {
+      netEvents.push({ t:'bolt', x1:Math.round(x1), y1:Math.round(y1), x2:Math.round(x2), y2:Math.round(y2), col:color });
+    }
+  };
+
+  function triggerChainLightning(startTgt, isBStart, baseDmg, attOwner, chains = 2, range = 130, mult = 0.75) {
+    if (!shCols) buildSpatialGrid();
+    const hitIds = new Set([startTgt.id]);
+    const shockWater = (src) => {
+      if (!src || !src.inWater) return;
+      let bolts = 0;
+      for (const e of state.units) {
+        if (e.owner === attOwner || e.owner === 3 || !e.inWater || UNITS[e.unitId]?.flying || hitIds.has(e.id)) continue;
+        hitIds.add(e.id);
+        applyDmg(e, baseDmg * mult, 'ranged', true, false, attOwner, false);
+        if (bolts++ < 10) addBolt(src.x, src.y, e.x, e.y, '#38bdf8');
+        else addRing(e.x, e.y, 0.75, '#38bdf8', true, '#38bdf8', 0.22);
+      }
+    };
+    if (!isBStart) shockWater(startTgt);
+    let cur = startTgt, curDmg = baseDmg;
+    for (let step = 0; step < chains; step++) {
+      curDmg *= mult;
+      const cx0 = Math.max(0, ((cur.x - range) / SH_CELL) | 0), cx1 = Math.min(shCols - 1, ((cur.x + range) / SH_CELL) | 0);
+      const cy0 = Math.max(0, ((cur.y - range) / SH_CELL) | 0), cy1 = Math.min(shRows - 1, ((cur.y + range) / SH_CELL) | 0);
+      let next = null, bestD2 = range * range;
+      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+        for (const ui of shBuckets[cy * shCols + cx]) {
+          const e = state.units[ui];
+          if (e.owner === attOwner || e.owner === 3 || e.hp <= 0 || hitIds.has(e.id)) continue;
+          const dx = e.x - cur.x, dy = e.y - cur.y, d2 = dx * dx + dy * dy;
+          if (d2 <= bestD2) { bestD2 = d2; next = e; }
+        }
+      }
+      if (!next) break;
+      hitIds.add(next.id);
+      addBolt(cur.x, cur.y, next.x, next.y, '#67e8f9');
+      applyDmg(next, curDmg, 'ranged', true, false, attOwner, false);
+      shockWater(next);
+      cur = next;
+    }
+  }
+
+  function applyCrater(wx, wy, rad, netEv = true, attOwner = 0) {
+    if (netEv && pvpMode === 'host') netEvents.push({ t:'crater', x:Math.round(wx), y:Math.round(wy), r:Math.round(rad) });
+    const gx0 = Math.max(2, Math.floor((wx - rad) / TILE) & ~1);
+    const gx1 = Math.min(COLS - 4, Math.ceil((wx + rad) / TILE) | 1);
+    const gy0 = Math.max(2, Math.floor((wy - rad) / TILE) & ~1);
+    const gy1 = Math.min(ROWS - 4, Math.ceil((wy + rad) / TILE) | 1);
+    const voided = new Set();
+    let changed = false;
+
+    for (let r = gy0; r <= gy1; r += 2) {
+      for (let col = gx0; col <= gx1; col += 2) {
+        if (Math.hypot((col + 1) * TILE - wx, (r + 1) * TILE - wy) > rad) continue;
+        const pts = [[col, r], [col + 1, r], [col, r + 1], [col + 1, r + 1]];
+        if (!pts.some(([x, y]) => state.land[y]?.[x])) continue;
+        if (pts.some(([x, y]) => getBldgAt(x, y) || getTowerAt(x, y) || isVein(x, y))) continue;
+
+        const maxZ = Math.max(getHeight(col, r), getHeight(col + 1, r), getHeight(col, r + 1), getHeight(col + 1, r + 1));
+        if (maxZ > 2) {
+          for (const [x, y] of pts) if (state.land[y]?.[x]) state.heights[y][x] = Math.max(2, state.heights[y][x] - 1);
+        } else {
+          for (const [x, y] of pts) {
+            state.land[y][x] = false; state.water[y][x] = false;
+            state.roads[y][x] = false; state.rocks[y][x] = false;
+          }
+          voided.add(`${col}_${r}`);
+        }
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    if (voided.size && state.terrainProps) {
+      state.terrainProps = state.terrainProps.filter(pr => !voided.has(`${pr.col}_${pr.r}`));
+    }
+    if (ART.invalidateArea) ART.invalidateArea(gx0, gy0, gx1, gy1);
+    flow.timer = 0;
+
+    if (pvpMode !== 'guest') {
+      for (const u of state.units) {
+        if (u.hp <= 0 || UNITS[u.unitId]?.flying) continue;
+        const ugx = Math.floor(u.x / TILE), ugy = Math.floor(u.y / TILE);
+        if (!state.land[ugy]?.[ugx]) {
+          if (u.owner === 3 && (attOwner === 1 || attOwner === 2)) u.lastHitOwner = attOwner;
+          u.hp = 0;
+          addText(u.x, u.y, 'FELL!', '#fb7185');
+        }
+      }
+    }
+  }
+function deployCard(owner, cardId, wx, wy, exactGx = null, exactGy = null) {
     const c = CARDS[cardId]; if (!c) return false;
     if (c.kind === 'building') {
       const sId = c.structure || cardId, sc = getStructDef(sId) || c;
@@ -906,7 +957,8 @@
       const rad = c.radius || 90;
 
       if (effs.has('damage')) {
-        addRing(wx, wy, rad / TILE, c.freeze ? '#67e8f9' : (c.burnDps ? '#fb923c' : '#fb7185'));
+        const bCol = c.freeze ? '#67e8f9' : (c.burnDps ? '#fb923c' : '#fb7185');
+        addRing(wx, wy, rad / TILE, bCol, true, bCol, 0.32);
         sfxAt(c.freeze ? 'frost' : 'boom', wx, wy);
         for (const u of state.units) if (u.owner !== owner && Math.hypot(u.x - wx, u.y - wy) <= rad) {
           applyDmg(u, c.dmg || 80, 'siege', true, false, owner, false);
@@ -915,12 +967,29 @@
         }
         for (const b of state.buildings) if (b.owner !== owner && Math.hypot(b.x - wx, b.y - wy) <= rad) applyDmg(b, (c.dmg || 80) * 0.5, 'siege', true, true, owner, false);
       }
-      if (effs.has('freeze') && !effs.has('damage')) {
+      if (effs.has('crater')) {
+        if (!effs.has('damage')) { addRing(wx, wy, rad / TILE, '#d97706', true, '#78350f', 0.35); sfxAt('boom', wx, wy); }
+        applyCrater(wx, wy, rad, true, owner);
+      }
+      if (effs.has('lightning')) {
+        buildSpatialGrid();
+        const tgt = findNearestEnemyUnit(wx, wy, rad, owner, true);
         addRing(wx, wy, rad / TILE, '#67e8f9'); sfxAt('frost', wx, wy);
+        const dmg = c.dmg || 70;
+        if (tgt) {
+          addBolt(wx, wy, tgt.x, tgt.y, '#67e8f9');
+          applyDmg(tgt, dmg, 'ranged', true, false, owner, false);
+          triggerChainLightning(tgt, false, dmg, owner, c.chain || 2, c.chainRange || 130, c.chainMult || 0.75);
+        } else if (isWater(Math.floor(wx / TILE), Math.floor(wy / TILE))) {
+          triggerChainLightning({ id:-1, x:wx, y:wy, inWater:true }, false, dmg, owner, 0, c.chainRange || 130, c.chainMult || 0.75);
+        }
+      }
+      if (effs.has('freeze') && !effs.has('damage')) {
+        addRing(wx, wy, rad / TILE, '#67e8f9', true, '#67e8f9', 0.30); sfxAt('frost', wx, wy);
         for (const u of state.units) if (u.owner !== owner && Math.hypot(u.x - wx, u.y - wy) <= rad) u.slowTimer = Math.max(u.slowTimer, c.freeze || c.dur || 4);
       }
       if (effs.has('burn') && !(effs.has('damage') && c.burnDps > 0)) {
-        if (!effs.has('damage')) { addRing(wx, wy, rad / TILE, '#fb923c'); sfxAt('boom', wx, wy); }
+        if (!effs.has('damage')) { addRing(wx, wy, rad / TILE, '#fb923c', true, '#fb923c', 0.28); sfxAt('boom', wx, wy); }
         for (const u of state.units) if (u.owner !== owner && Math.hypot(u.x - wx, u.y - wy) <= rad) applyBurn(u, c.burnDps || 12, c.burnDur || c.dur || 5, owner);
       }
       if (effs.has('convert')) {
@@ -938,8 +1007,7 @@
         addRing(wx, wy, rad / TILE, effs.has('chrono') ? '#c4b5fd' : '#f5c451'); sfxAt('levelup', wx, wy);
         for (const u of state.units) if (u.owner === owner && Math.hypot(u.x - wx, u.y - wy) <= rad) u.bannerTimer = Math.max(u.bannerTimer, c.dur || 8);
         if (effs.has('chrono')) for (const b of state.buildings) if (b.owner === owner) {
-          const sd = getStructDef(b.cardId);
-          if (sd?.bType === 'barracks') b.timer = sd.interval || 8;
+          const sd = getStructDef(b.cardId); if (sd?.bType === 'barracks') b.timer = sd.interval || 8;
         }
       }
       if (effs.has('repair')) {
@@ -979,14 +1047,6 @@
     document.getElementById('chest-modal').style.display = 'flex';
   }
 
-  const addRing = (x, y, r, color, netEv = true) => {
-    state.effects.push({ type:'ring', x, y, r, color, t:0, dur:0.45 });
-    if (netEv && pvpMode === 'host' && netEvents.length < 32) netEvents.push({ t:'ring', x:Math.round(x), y:Math.round(y), r, col:color });
-  };
-  const addText = (x, y, text, color, netEv = true) => {
-    state.effects.push({ type:'text', x, y, text, color, t:0, dur:1.0 });
-    if (netEv && pvpMode === 'host') netEvents.push({ t:'txt', x:Math.round(x), y:Math.round(y), s:text, col:color });
-  };
   const clsMult = (a, d) => ((a==='swarm'&&(d==='ranged'||d==='siege'))||(a==='armored'&&d==='swarm')||(a==='ranged'&&d==='armored')) ? 1.35 : 1.0;
 
   function dealRaw(t, raw) {
@@ -1058,8 +1118,7 @@
         const anc = anchors[Math.floor(Math.random() * anchors.length)];
         const gx = anc.gx + Math.floor(Math.random() * 16) - 8, gy = anc.gy + Math.floor(Math.random() * 16) - 8;
         if (gx < minX) continue;
-        const chk = canPlace(2, sId, gx, gy);
-        if (chk.ok && (!chk.upg || i > 18)) return placeBuilding(2, sId, gx, gy);
+        if (canPlace(2, sId, gx, gy).ok) return placeBuilding(2, sId, gx, gy);
       }
       return false;
     }
@@ -1073,7 +1132,7 @@
     if (c.kind === 'spell') {
       const rawEff = c.spellEffect || (cardId === 'pot_of_greed' ? 'draw' : (cardId === 'repair' ? 'repair' : (cardId === 'chronomancer' ? 'chrono' : (cardId === 'banner' ? 'buff' : 'damage'))));
       const effs = new Set(String(rawEff).toLowerCase().split(/[+|]/).map(s => s.trim()).filter(Boolean));
-      if (effs.has('damage') || effs.has('burn') || effs.has('convert') || effs.has('freeze')) {
+      if (effs.has('damage') || effs.has('burn') || effs.has('convert') || effs.has('freeze') || effs.has('lightning') || effs.has('crater')) {
         const pu = state.units.filter(u => u.owner === 1);
         const tgt = pu.length ? pu[Math.floor(Math.random() * pu.length)] : (effs.has('damage') ? state.buildings.find(b => b.owner === 1) : null);
         return tgt ? deployCard(2, cardId, tgt.x, tgt.y) : false;
@@ -1088,7 +1147,8 @@
   function updateAI(dt) {
     const prof = AI_PROFILES[state.diff], aiB = state.buildings.filter(b => b.owner === 2), ps = state.p[2];
     if (!aiB.length) return;
-    if (ps.hand.length < SOFT_HAND && (ps.drawTimer += dt) >= prof.drawInt) { ps.drawTimer -= prof.drawInt; drawCardToHand(2, false); }
+    const aiSlow = Math.max(0.25, state.drawMult?.[2] ?? 1);
+    if (ps.hand.length < SOFT_HAND && (ps.drawTimer += dt * aiSlow) >= prof.drawInt) { ps.drawTimer -= prof.drawInt; drawCardToHand(2, false); }
     if ((state.aiPlayTimer -= dt) <= 0 && ps.hand.length > 0) {
       state.aiPlayTimer = prof.playInt * (0.8 + Math.random() * 0.4);
       let played = false;
@@ -1111,10 +1171,8 @@
     clampCam();
   }
 
-  // Compact Base64 Binary Unit Packing (14 bytes/unit -> ~28KB for 1500 units, works through any server.js/net.js)
   function packUnitsB64(units) {
-    const buf = new Uint8Array(units.length * 14);
-    const dv = new DataView(buf.buffer);
+    const buf = new Uint8Array(units.length * 14), dv = new DataView(buf.buffer);
     for (let i = 0, o = 0; i < units.length; i++, o += 14) {
       const u = units[i];
       dv.setUint32(o, u.id >>> 0, true);
@@ -1133,7 +1191,7 @@
 
   function sendHostSnapshot(forceReliable = false) {
     const p2 = state.p[2];
-    const hasCrit = forceReliable || netEvents.some(e => e.t === 'draw' || e.t === 'chest' || e.t === 'dust');
+    const hasCrit = forceReliable || netEvents.some(e => e.t === 'draw' || e.t === 'chest' || e.t === 'dust' || e.t === 'crater');
     NET.send({
       type:'SNAP', seed: state.seed, time:state.time, bns:state.bonuses, p2Peace:state.peaceful[2],
       b: state.buildings.map(b => [b.id, b.owner, BLDG_IDX[b.cardId] ?? b.cardId, b.gx, b.gy, b.w, b.h, b.lvl, Math.round(b.hp), b.maxHp, Math.round(b.oh || 0), +(b.timer.toFixed(2))]),
@@ -1141,13 +1199,9 @@
       pr: state.projectiles.map(p => [Math.round(p.x), Math.round(p.y), p.splash ? 1 : 0, p.color, p.pw || 5, p.ph || 3]),
       ch: state.chests.map(c => [c.id, Math.round(c.x), Math.round(c.y)]),
       tw: state.mapTowers.map(t => [t.p1 ? 1 : 0, t.p2 ? 1 : 0, t.bonus]),
-      g: state.gold[2], inc: state.income[2],
-      wh: state.wheat[2], whi: state.wheatInc[2],
-      st: state.stone[2], sti: state.stoneInc[2],
-      tb: state.towerBonus[2],
+      g: state.gold[2], inc: state.income[2], wh: state.wheat[2], whi: state.wheatInc[2], st: state.stone[2], sti: state.stoneInc[2], tb: state.towerBonus[2],
       p2: { h:p2.hand, dc:p2.drawPile.length, ds:p2.discardPile.length, dt:p2.drawTimer, sh:p2.shop },
-      ev: netEvents,
-      over: state.over ? (state.buildings.some(b => b.owner === 1) ? 1 : 2) : 0
+      ev: netEvents, over: state.over ? (state.buildings.some(b => b.owner === 1) ? 1 : 2) : 0
     }, !hasCrit);
     netEvents = [];
   }
@@ -1158,43 +1212,30 @@
     if (m.bns) state.bonuses = m.bns;
     if (m.p2Peace !== undefined) state.peaceful[2] = m.p2Peace;
 
-    const oldBldgs = new Map(state.buildings.map(b => [b.id, b]));
-    const isWarm = state.time > 0.5 && oldBldgs.size > 0;
+    const oldBldgs = new Map(state.buildings.map(b => [b.id, b])), isWarm = state.time > 0.5 && oldBldgs.size > 0;
     state.buildings = m.b.map(([id, owner, cRef, gx, gy, w, h, lvl, hp, maxHp, oh, timer]) => {
-      const cardId = typeof cRef === 'number' ? (BLDG_LIST[cRef] || 'barracks') : cRef;
-      const prev = oldBldgs.get(id);
-      const dropT = prev ? prev.dropT : (isWarm ? 0 : 1);
-      const landed = prev ? prev.landed : !isWarm;
-      return { id, owner, cardId, gx, gy, w, h, x:(gx + w / 2) * TILE, y:(gy + h / 2) * TILE, lvl, hp, maxHp, oh, timer, dropT, dropDur: 0.28, landed };
+      const cardId = typeof cRef === 'number' ? (BLDG_LIST[cRef] || 'barracks') : cRef, prev = oldBldgs.get(id);
+      return { id, owner, cardId, gx, gy, w, h, x:(gx + w / 2) * TILE, y:(gy + h / 2) * TILE, lvl, hp, maxHp, oh, timer, dropT: prev ? prev.dropT : (isWarm ? 0 : 1), dropDur: 0.28, landed: prev ? prev.landed : !isWarm };
     });
 
     const oldMap = new Map(state.units.map(u => [u.id, u]));
     if (m.ub) {
       const bin = atob(m.ub), buf = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-      const dv = new DataView(buf.buffer), count = (buf.length / 14) | 0;
-      const nextU = new Array(count);
+      const dv = new DataView(buf.buffer), count = (buf.length / 14) | 0, nextU = new Array(count);
       for (let i = 0, o = 0; i < count; i++, o += 14) {
         const id = dv.getUint32(o, true), x = dv.getUint16(o + 4, true), y = dv.getUint16(o + 6, true), hp = dv.getUint16(o + 8, true);
         const unitId = UNIT_LIST[buf[o + 10]] || 'militia', oh = buf[o + 11], f1 = buf[o + 12], f2 = buf[o + 13];
         const owner = f1 & 3, def = UNITS[unitId] || { hp:60, dmg:10, armor:0 };
-        const maxHp = Math.max(hp, Math.round(def.hp * (def.worker ? 1 : (state.bonuses[owner]?.hpMult || 1))));
-        const prev = oldMap.get(id);
+        const maxHp = Math.max(hp, Math.round(def.hp * (def.worker ? 1 : (state.bonuses[owner]?.hpMult || 1)))), prev = oldMap.get(id);
         nextU[i] = {
           id, owner, unitId, x: prev ? prev.x + (x - prev.x) * 0.45 : x, y: prev ? prev.y + (y - prev.y) * 0.45 : y, tx: x, ty: y,
-          hp, maxHp, oh, facing: (f1 & 4) ? 1 : -1, inWater: !!(f1 & 8),
-          dmg: def.dmg, armor: def.armor + (def.worker ? 0 : (state.bonuses[owner]?.armor || 0)),
-          bannerTimer: (f1 & 32) ? 1 : 0, slowTimer: (f1 & 64) ? 1 : 0, burnTimer: (f1 & 128) ? 1 : 0,
-          charmTimer: (f2 & 1) ? 1 : 0, onRoad: !!(f2 & 2),
+          hp, maxHp, oh, facing: (f1 & 4) ? 1 : -1, inWater: !!(f1 & 8), dmg: def.dmg, armor: def.armor + (def.worker ? 0 : (state.bonuses[owner]?.armor || 0)),
+          bannerTimer: (f1 & 32) ? 1 : 0, slowTimer: (f1 & 64) ? 1 : 0, burnTimer: (f1 & 128) ? 1 : 0, charmTimer: (f2 & 1) ? 1 : 0, onRoad: !!(f2 & 2),
           order: (f1 & 16) ? { type:'patrol' } : null, walkPhase: prev ? prev.walkPhase : Math.random() * 6
         };
       }
       state.units = nextU;
-    } else if (m.u) {
-      state.units = m.u.map(([id, owner, unitId, x, y, hp, maxHp, oh, facing, inWater, patrol, dmg, armor, ban, slw, brn, chm, rd]) => {
-        const prev = oldMap.get(id);
-        return { id, owner, unitId, x: prev ? prev.x + (x - prev.x) * 0.45 : x, y: prev ? prev.y + (y - prev.y) * 0.45 : y, tx:x, ty:y, hp, maxHp, oh, facing, inWater:!!inWater, dmg, armor, bannerTimer:ban?1:0, slowTimer:slw?1:0, burnTimer:brn?1:0, charmTimer:chm?1:0, onRoad:!!rd, order: patrol ? { type:'patrol' } : null, walkPhase: prev ? prev.walkPhase : Math.random() * 6 };
-      });
     }
 
     state.projectiles = m.pr.map(([x, y, splash, color, pw, ph]) => ({ x, y, splash, color, pw: pw || 5, ph: ph || 3 }));
@@ -1213,7 +1254,9 @@
 
     for (const ev of m.ev) {
       if (ev.t === 'dmg') addDmgNum({ x:ev.x, y:ev.y, owner:ev.own }, ev.v, ev.isB, false);
-      else if (ev.t === 'ring') addRing(ev.x, ev.y, ev.r, ev.col, false);
+      else if (ev.t === 'ring') addRing(ev.x, ev.y, ev.r, ev.col, false, ev.f || null, ev.d || 0.45);
+      else if (ev.t === 'bolt') addBolt(ev.x1, ev.y1, ev.x2, ev.y2, ev.col, false);
+      else if (ev.t === 'crater') applyCrater(ev.x, ev.y, ev.r, false);
       else if (ev.t === 'txt') addText(ev.x, ev.y, ev.s, ev.col, false);
       else if (ev.t === 'dust') spawnDust(ev.x, ev.y, false);
       else if (ev.t === 'sfx') sfxAt(ev.k, ev.x, ev.y, false);
@@ -1261,9 +1304,7 @@
     } else if (msg.type === 'CHEST_PICK') {
       if (msg.id && p2.pendingChest?.includes(msg.id)) giveCardToHand(2, msg.id);
       p2.pendingChest = null; sendHostSnapshot(true);
-    } else if (msg.type === 'PEACE') {
-      state.peaceful[2] = !!msg.val;
-    }
+    } else if (msg.type === 'PEACE') state.peaceful[2] = !!msg.val;
   }
 
   function update(rawDt) {
@@ -1311,18 +1352,10 @@
     }
     state.towerBonus = tc; state.bonuses = bns;
 
-    for (const ow of (pvpMode ? [1, 2] : [1])) {
-      const ps = state.p[ow];
-      if (ps.hand.length < SOFT_HAND) {
-        if ((ps.drawTimer += dt * bns[ow].drawSpd) >= DRAW_INT) { ps.drawTimer -= DRAW_INT; drawCardToHand(ow, true); }
-      } else ps.drawTimer = 0;
-    }
-
     if ((state.chestTimer -= dt) <= 0) { state.chestTimer = 60; spawnChest(); }
     if ((state.wildTimer -= dt) <= 0) {
       state.wildTimer = 35;
-      let wildCount = 0;
-      for (const u of state.units) if (u.owner === 3) wildCount++;
+      let wildCount = 0; for (const u of state.units) if (u.owner === 3) wildCount++;
       const wildKinds = ['deer','deer','bear','dryad'].filter(k => UNITS[k]);
       if (wildCount < 16 && wildKinds.length) spawnWildlife(wildKinds[Math.floor(Math.random() * wildKinds.length)]);
     }
@@ -1335,7 +1368,7 @@
     }
 
     const prof = AI_PROFILES[state.diff], inc = { 1:0.6, 2: pvpMode ? 0.6 : prof.baseInc };
-    const whInc = { 1:0, 2:0 }, stInc = { 1:0, 2:0 };
+    const whInc = { 1:0, 2:0 }, stInc = { 1:0, 2:0 }, drawMult = { 1:1, 2:1 };
     for (const b of state.buildings) {
       if (b.dropT !== undefined && b.dropT < b.dropDur) {
         b.dropT = Math.min(b.dropDur, b.dropT + dt);
@@ -1343,9 +1376,11 @@
       }
       if (bns[b.owner].regen > 0 && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + bns[b.owner].regen * dt);
       const c = getStructDef(b.cardId); if (!c) continue;
+      if (c.drawSpd) bns[b.owner].drawSpd += c.drawSpd;
+      if (c.opDrawSlow) drawMult[b.owner === 1 ? 2 : 1] *= Math.max(0.1, 1 - c.opDrawSlow);
       if (c.bType === 'econ') {
         const wm = adjBldgs(b, o => (getStructDef(o.cardId)?.adjGold || 0) > 0);
-        const m = 1 + (b.lvl - 1) * 0.45 + wm.reduce((s, w) => s + (getStructDef(w.cardId).adjGold * w.lvl), 0);
+        const m = 1 + wm.reduce((s, w) => s + getStructDef(w.cardId).adjGold, 0);
         const veinMult = ((c.veinHalf || b.cardId === 'mine') && !mineOnVein(b)) ? 0.5 : 1.0;
         const aiMult = !pvpMode && b.owner === 2 ? prof.econMult : 1;
         inc[b.owner] += (c.income || 0) * veinMult * m * aiMult;
@@ -1354,12 +1389,12 @@
       }
       if (c.bType === 'barracks' && c.unit && UNITS[c.unit]) {
         const cl = adjBldgs(b, o => (getStructDef(o.cardId)?.adjSpawn || 0) > 0), iv = c.interval || 9.0;
-        b.timer += dt * (1 + (b.lvl - 1) * 0.22 + cl.reduce((s, x) => s + (getStructDef(x.cardId).adjSpawn * x.lvl), 0)) * bns[b.owner].spawn;
+        b.timer += dt * (1 + cl.reduce((s, x) => s + getStructDef(x.cardId).adjSpawn, 0)) * bns[b.owner].spawn;
         if (b.timer >= iv) {
           b.timer -= iv;
           const fg = adjBldgs(b, o => { const sd = getStructDef(o.cardId); return (sd?.adjDmg || 0) > 0 || (sd?.adjArmor || 0) > 0; });
-          const dmgM = 1 + (b.lvl - 1) * 0.22 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0) * f.lvl, 0);
-          const armB = fg.reduce((s, f) => s + (getStructDef(f.cardId).adjArmor || 0) * f.lvl, 0);
+          const dmgM = 1 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0), 0);
+          const armB = fg.reduce((s, f) => s + (getStructDef(f.cardId).adjArmor || 0), 0);
           const sx = b.x + (b.owner === 1 ? (b.w * TILE / 2 + 12) : -(b.w * TILE / 2 + 12));
           for (let i = 0; i < (c.count || 1); i++) spawnUnit(b.owner, c.unit, sx, b.y, { dmgMult:dmgM, armor:armB });
           if (state.wheat[b.owner] >= 6) { state.wheat[b.owner] -= 6; b.timer = Math.min(iv * 0.9, b.timer + iv * 0.35); addRing(b.x, b.y, Math.max(b.w, b.h) * 0.75, '#fde047'); }
@@ -1369,7 +1404,7 @@
       }
       if (c.range && (b.atkCd -= dt * bns[b.owner].atkSpd) <= 0) {
         const fg = adjBldgs(b, o => (getStructDef(o.cardId)?.adjDmg || 0) > 0);
-        const dmg = ((c.dmg || 15) + (b.lvl - 1) * 8) * (1 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0) * f.lvl, 0));
+        const dmg = (c.dmg || 15) * (1 + fg.reduce((s, f) => s + (getStructDef(f.cardId).adjDmg || 0), 0));
         const best = findNearestEnemyUnit(b.x, b.y, c.range * bns[b.owner].range, b.owner, true);
         if (best) {
           b.atkCd = c.cd || 1.0; sfxAt('bow', b.x, b.y);
@@ -1377,13 +1412,13 @@
           state.projectiles.push({
             owner:b.owner, x:b.x, y:b.y, target:best, tx:best.x, ty:best.y, isB:false, spd:pSpd, dmg, cls:'ranged', ap:true,
             splash:c.splash || 0, color:pCol, pw:pSz, ph:c.splash ? pSz : Math.max(2, Math.round(pSz * 0.6)),
-            burnDps: c.burnDps || 0, burnDur: c.burnDur || 0
+            burnDps: c.burnDps || 0, burnDur: c.burnDur || 0, chain: c.chain || 0, chainRange: c.chainRange || 130, chainMult: c.chainMult || 0.75
           });
         }
       }
       if ((c.healPerSec || 0) > 0 && (b.timer += dt) >= 1) {
         b.timer -= 1;
-        const h = c.healPerSec + (b.lvl - 1) * (c.healLvlBonus || 6), rad = c.healRadius || 120; let ok = false;
+        const h = c.healPerSec, rad = c.healRadius || 120; let ok = false;
         const cx0 = Math.max(0, ((b.x - rad) / SH_CELL) | 0), cx1 = Math.min(shCols - 1, ((b.x + rad) / SH_CELL) | 0);
         const cy0 = Math.max(0, ((b.y - rad) / SH_CELL) | 0), cy1 = Math.min(shRows - 1, ((b.y + rad) / SH_CELL) | 0);
         for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -1395,6 +1430,15 @@
         if (ok) { addRing(b.x, b.y, rad / TILE, 'rgba(74,222,128,0.45)'); sfxAt('heal', b.x, b.y); }
       }
     }
+
+    state.drawMult = drawMult;
+    for (const ow of (pvpMode ? [1, 2] : [1])) {
+      const ps = state.p[ow], effDraw = Math.max(0.25, bns[ow].drawSpd * drawMult[ow]);
+      if (ps.hand.length < SOFT_HAND) {
+        if ((ps.drawTimer += dt * effDraw) >= DRAW_INT) { ps.drawTimer -= DRAW_INT; drawCardToHand(ow, true); }
+      } else ps.drawTimer = 0;
+    }
+
     inc[1] *= bns[1].gold; inc[2] *= bns[2].gold;
     state.income = inc; state.gold[1] += inc[1] * dt; state.gold[2] += inc[2] * dt;
     state.wheatInc = whInc; state.wheat[1] += whInc[1] * dt; state.wheat[2] += whInc[2] * dt;
@@ -1591,10 +1635,7 @@
               if (d <= tb.tr && d < wallBest) { wallBest = d; tgt = tb.b; isB = true; }
             }
           }
-          if (!tgt) {
-            tgt = findNearestEnemyUnit(u.x, u.y, scanR, u.owner, true);
-            if (tgt) isB = false;
-          }
+          if (!tgt) { tgt = findNearestEnemyUnit(u.x, u.y, scanR, u.owner, true); if (tgt) isB = false; }
           if (!tgt && !isFieldWorker && !state.peaceful[u.owner]) {
             let bb = 195;
             for (const b of state.buildings) if (b.owner !== u.owner) { const d = Math.hypot(b.x - u.x, b.y - u.y); if (d < bb) { bb = d; tgt = b; isB = true; } }
@@ -1613,12 +1654,15 @@
                 if (def.range > 40) {
                   sfxAt(def.splash ? 'boom' : 'bow', u.x, u.y);
                   const pSz = def.projSize || (def.splash ? 7 : 5), pCol = def.projColor || (u.unitId === 'wyvern' ? '#fb923c' : (u.unitId === 'airship' ? '#f5c451' : (def.splash ? '#fb923c' : (u.owner === 1 ? '#67e8f9' : '#fda4af')))), pSpd = def.projSpd || (def.splash ? 245 : 350);
-                  state.projectiles.push({ owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB, spd:pSpd, dmg, cls:def.cls, ap:def.ap, splash:def.splash, color:pCol, pw:pSz, ph:def.splash ? pSz : Math.max(2, Math.round(pSz * 0.6)), attUnit:u, burnDps: def.burnDps || 0, burnDur: def.burnDur || 0 });
+                  state.projectiles.push({ owner:u.owner, x:u.x, y:u.y, target:tgt, tx:tgt.x, ty:tgt.y, isB, spd:pSpd, dmg, cls:def.cls, ap:def.ap, splash:def.splash, color:pCol, pw:pSz, ph:def.splash ? pSz : Math.max(2, Math.round(pSz * 0.6)), attUnit:u, burnDps: def.burnDps || 0, burnDur: def.burnDur || 0, chain: def.chain || 0, chainRange: def.chainRange || 130, chainMult: def.chainMult || 0.75 });
                 } else if (def.splash > 0) {
-                  addRing(tgt.x, tgt.y, def.splash / TILE, '#fb923c'); sfxAt('boom', tgt.x, tgt.y);
+                  addRing(tgt.x, tgt.y, def.splash / TILE, '#fb923c', true, '#fb923c', 0.28); sfxAt('boom', tgt.x, tgt.y);
                   for (const e of state.units) if (e.owner !== u.owner && e.owner !== 3 && Math.hypot(e.x - tgt.x, e.y - tgt.y) <= def.splash) applyDmg(e, dmg, def.cls, def.ap, false, u.owner, false, u);
                   for (const b of state.buildings) if (b.owner !== u.owner && Math.hypot(b.x - tgt.x, b.y - tgt.y) <= def.splash) applyDmg(b, dmg, def.cls, def.ap, true, u.owner, false, u);
-                } else applyDmg(tgt, dmg, def.cls, def.ap, isB, u.owner, true, u);
+                } else {
+                  applyDmg(tgt, dmg, def.cls, def.ap, isB, u.owner, true, u);
+                  if (def.chain > 0) triggerChainLightning(tgt, isB, dmg, u.owner, def.chain, def.chainRange || 130, def.chainMult || 0.75);
+                }
               }
             } else { u.x += (dx / dist) * moveSpd * dt; u.y += (dy / dist) * moveSpd * dt; u.walkPhase += dt * (u.inWater ? 6 : 11); }
           } else if (patrolGoal) {
@@ -1657,7 +1701,6 @@
       u._px = u.x; u._py = u.y;
     }
 
-    // Spatial-hash O(N) unit separation
     buildSpatialGrid();
     for (let i = 0; i < state.units.length; i++) {
       const a = state.units[i], defA = UNITS[a.unitId] || { r:9 };
@@ -1686,11 +1729,12 @@
       const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
       if (d <= p.spd * dt + 4) {
         if (p.splash > 0) {
-          addRing(p.tx, p.ty, p.splash / TILE, '#fb923c'); sfxAt('boom', p.tx, p.ty);
+          addRing(p.tx, p.ty, p.splash / TILE, '#fb923c', true, '#fb923c', 0.28); sfxAt('boom', p.tx, p.ty);
           for (const e of state.units) if (e.owner !== 3 && e.owner !== p.owner && Math.hypot(e.x - p.tx, e.y - p.ty) <= p.splash) applyDmg(e, p.dmg, p.cls, p.ap, false, p.owner, false, p.attUnit, p.burnDps || 0, p.burnDur || 0);
           for (const b of state.buildings) if (b.owner !== p.owner && Math.hypot(b.x - p.tx, b.y - p.ty) <= p.splash) applyDmg(b, p.dmg, p.cls, p.ap, true, p.owner, false, p.attUnit);
         } else if (p.target && p.target.hp > 0 && p.target.owner !== p.owner) {
           applyDmg(p.target, p.dmg, p.cls, p.ap, p.isB, p.owner, true, p.attUnit, p.burnDps || 0, p.burnDur || 0);
+          if (p.chain > 0) triggerChainLightning(p.target, p.isB, p.dmg, p.owner, p.chain, p.chainRange || 130, p.chainMult || 0.75);
         }
         state.projectiles.splice(i, 1);
       } else { p.x += (dx / d) * p.spd * dt; p.y += (dy / d) * p.spd * dt; }
@@ -1717,7 +1761,7 @@
         const od = def?.onDeath || '';
         if (od === 'explode') {
           const rad = def.onDeathRad || 85, dmg = def.onDeathVal || 75;
-          addRing(u.x, u.y, rad / TILE, '#fb923c'); sfxAt('boom', u.x, u.y);
+          addRing(u.x, u.y, rad / TILE, '#fb923c', true, '#fb923c', 0.30); sfxAt('boom', u.x, u.y);
           for (const e of state.units) if (e.owner !== u.owner && Math.hypot(e.x - u.x, e.y - u.y) <= rad) applyDmg(e, dmg, 'siege', true, false, u.owner, false, null, def.burnDps || 0, def.burnDur || 0);
           for (const b of state.buildings) if (b.owner !== u.owner && Math.hypot(b.x - u.x, b.y - u.y) <= rad) applyDmg(b, dmg, 'siege', true, true, u.owner, false);
         } else if (od === 'heal_allies') {
@@ -1726,11 +1770,11 @@
           for (const f of state.units) if (f.owner === u.owner && Math.hypot(f.x - u.x, f.y - u.y) <= rad) f.hp = Math.min(f.maxHp, f.hp + hv);
         } else if (od === 'freeze') {
           const rad = def.onDeathRad || 100, dur = def.onDeathVal || 3.5;
-          addRing(u.x, u.y, rad / TILE, '#67e8f9'); sfxAt('frost', u.x, u.y);
+          addRing(u.x, u.y, rad / TILE, '#67e8f9', true, '#67e8f9', 0.30); sfxAt('frost', u.x, u.y);
           for (const e of state.units) if (e.owner !== u.owner && Math.hypot(e.x - u.x, e.y - u.y) <= rad) e.slowTimer = Math.max(e.slowTimer, dur);
         } else if (od === 'burn') {
           const rad = def.onDeathRad || 100, dps = def.onDeathVal || def.burnDps || 12, dur = def.burnDur || 4;
-          addRing(u.x, u.y, rad / TILE, '#fb923c'); sfxAt('boom', u.x, u.y);
+          addRing(u.x, u.y, rad / TILE, '#fb923c', true, '#fb923c', 0.28); sfxAt('boom', u.x, u.y);
           for (const e of state.units) if (e.owner !== u.owner && Math.hypot(e.x - u.x, e.y - u.y) <= rad) applyBurn(e, dps, dur, u.owner);
         } else if (od.startsWith('spawn:') && (u.owner === 1 || u.owner === 2)) {
           const spId = od.slice(6).trim(), cnt = Math.max(1, Math.round(def.onDeathVal || 1));
@@ -1760,22 +1804,25 @@
     }
     if (pvpMode === 'host' && (snapTimer -= rawDt) <= 0) { snapTimer = 0.09; sendHostSnapshot(false); }
   }
-
-  function isoSort(items) {
+function isoSort(items) {
     items.sort((a, b) => {
-      const da = (a.cx + a.cy) - (b.cx + b.cy);
+      const da = (a.cx + a.cy + a.cz * 0.25) - (b.cx + b.cy + b.cz * 0.25);
       return Math.abs(da) > 0.01 ? da : (a.cy - a.cx) - (b.cy - b.cx);
     });
     const n = items.length, vis = new Uint8Array(n), out = [];
     function visit(i) {
-      if (vis[i]) return; vis[i] = 1; const a = items[i], ad = a.cx + a.cy;
-      for (let j = i - 1; j >= 0 && ad - (items[j].cx + items[j].cy) <= 12; j--) {
+      if (vis[i]) return; vis[i] = 1; const a = items[i], ad = a.cx + a.cy + a.cz * 0.25;
+      for (let j = i - 1; j >= 0 && ad - (items[j].cx + items[j].cy + items[j].cz * 0.25) <= 14; j--) {
         if (vis[j]) continue; const b = items[j];
-        if ((b.x2 <= a.x1 + 0.02 && b.y1 < a.y2 - 0.02) || (b.y2 <= a.y1 + 0.02 && b.x1 < a.x2 - 0.02)) visit(j);
+        if ((b.x2 <= a.x1 + 0.02 && b.y1 < a.y2 - 0.02 && b.z1 < a.z2 - 0.02) ||
+            (b.y2 <= a.y1 + 0.02 && b.x1 < a.x2 - 0.02 && b.z1 < a.z2 - 0.02) ||
+            (b.z2 <= a.z1 + 0.02 && b.x1 < a.x2 - 0.02 && b.y1 < a.y2 - 0.02)) visit(j);
       }
-      for (let j = i + 1; j < n && (items[j].cx + items[j].cy) - ad <= 12; j++) {
+      for (let j = i + 1; j < n && (items[j].cx + items[j].cy + items[j].cz * 0.25) - ad <= 14; j++) {
         if (vis[j]) continue; const b = items[j];
-        if ((b.x2 <= a.x1 + 0.02 && b.y1 < a.y2 - 0.02) || (b.y2 <= a.y1 + 0.02 && b.x1 < a.x2 - 0.02)) visit(j);
+        if ((b.x2 <= a.x1 + 0.02 && b.y1 < a.y2 - 0.02 && b.z1 < a.z2 - 0.02) ||
+            (b.y2 <= a.y1 + 0.02 && b.x1 < a.x2 - 0.02 && b.z1 < a.z2 - 0.02) ||
+            (b.z2 <= a.z1 + 0.02 && b.x1 < a.x2 - 0.02 && b.y1 < a.y2 - 0.02)) visit(j);
       }
       out.push(a);
     }
@@ -1805,25 +1852,6 @@
     }
   }
 
-  function drawIceCube(g, ix, iy, def, isAir) {
-    const w = Math.max(12, def.r * 1.45), h = w * 0.5, z = Math.max(18, (def.sz || 22) * (isAir ? 0.92 : 0.76));
-    const lift = isAir ? 7 : 0, by = iy + 3 - lift;
-    g.save();
-    g.fillStyle = 'rgba(56, 189, 248, 0.34)';
-    g.beginPath(); g.moveTo(ix - w, by - h); g.lineTo(ix, by); g.lineTo(ix, by - z); g.lineTo(ix - w, by - h - z); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(14, 165, 233, 0.42)';
-    g.beginPath(); g.moveTo(ix, by); g.lineTo(ix + w, by - h); g.lineTo(ix + w, by - h - z); g.lineTo(ix, by - z); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(186, 230, 253, 0.46)';
-    g.beginPath(); g.moveTo(ix, by - h * 2 - z); g.lineTo(ix + w, by - h - z); g.lineTo(ix, by - z); g.lineTo(ix - w, by - h - z); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(224, 242, 254, 0.85)'; g.lineWidth = 1.1;
-    g.beginPath();
-    g.moveTo(ix, by - h * 2 - z); g.lineTo(ix + w, by - h - z); g.lineTo(ix, by - z); g.lineTo(ix - w, by - h - z); g.closePath();
-    g.moveTo(ix - w, by - h - z); g.lineTo(ix - w, by - h); g.lineTo(ix, by); g.lineTo(ix + w, by - h); g.lineTo(ix + w, by - h - z);
-    g.moveTo(ix, by - z); g.lineTo(ix, by);
-    g.stroke();
-    g.restore();
-  }
-
   const MM = { w:212, h:116, pad:12 };
   const mmRect = () => ({ x:viewW - MM.w - MM.pad, y:12, w:MM.w, h:MM.h });
 
@@ -1847,7 +1875,7 @@
         for (const b of state.buildings) if (b.owner !== myId) ART.drawIsoPoly(ctx, b.gx - 4, b.gy - 4, b.w + 8, b.h + 8, 'rgba(251,113,133,0.10)', null);
         const sId = c.structure || dragCard.id, sc = getStructDef(sId) || c, w = sc.w || 2, h = sc.h || 2;
         const gx = Math.floor(mouse.wx / TILE - (w - 1) / 2), gy = Math.floor(mouse.wy / TILE - (h - 1) / 2);
-        const chk = canPlace(myId, sId, gx, gy), offVeinMine = chk.ok && !chk.upg && (sc.veinHalf || sId === 'mine') && !mineOnVein({ gx, gy, w, h });
+        const chk = canPlace(myId, sId, gx, gy), offVeinMine = chk.ok && (sc.veinHalf || sId === 'mine') && !mineOnVein({ gx, gy, w, h });
         const gz = getHeight(gx, gy);
         ctx.save(); if (gz) ctx.translate(0, -gz * ELEV_PX);
         ART.drawIsoPoly(ctx, gx, gy, w, h, !chk.ok ? 'rgba(251,113,133,0.34)' : (offVeinMine ? 'rgba(245,196,81,0.28)' : 'rgba(103,232,249,0.28)'), !chk.ok ? '#fb7185' : (offVeinMine ? '#f5c451' : '#67e8f9'), 2);
@@ -1866,48 +1894,63 @@
 
     const x0 = cam.x - 110, x1 = cam.x + vw + 110, y0 = cam.y - 90, y1 = cam.y + vh + 140;
     const items = [];
+
+    if (ART.drawElevBlock && state.heights) {
+      const cA = ART.isoToGrid(x0, y0), cB = ART.isoToGrid(x1, y0), cC = ART.isoToGrid(x0, y1 + 40), cD = ART.isoToGrid(x1, y1 + 40);
+      const gxMin = Math.max(0, (Math.floor(Math.min(cA.gx, cB.gx, cC.gx, cD.gx)) - 2) & ~1);
+      const gxMax = Math.min(COLS - 2, Math.ceil(Math.max(cA.gx, cB.gx, cC.gx, cD.gx)) + 2);
+      const gyMin = Math.max(0, (Math.floor(Math.min(cA.gy, cB.gy, cC.gy, cD.gy)) - 2) & ~1);
+      const gyMax = Math.min(ROWS - 2, Math.ceil(Math.max(cA.gy, cB.gy, cC.gy, cD.gy)) + 2);
+      for (let r = gyMin; r <= gyMax; r += 2) for (let col = gxMin; col <= gxMax; col += 2) {
+        if (!state.land[r]?.[col]) continue;
+        const bz = state.heights[r][col];
+        if (bz >= 3) items.push({ kind:'eb', x1:col, y1:r, x2:col + 2, y2:r + 2, z1:0, z2:bz, cx:col + 1, cy:r + 1, cz:bz * 0.5, col, r });
+      }
+    }
+
     if (state.terrainProps) {
       for (const pr of state.terrainProps) {
-        if (pr.ix >= x0 && pr.ix <= x1 && pr.iy >= y0 && pr.iy <= y1) items.push({ kind:'pr', x1:pr.col, y1:pr.r, x2:pr.col + 2, y2:pr.r + 2, cx:pr.col + 1, cy:pr.r + 1, obj:pr });
+        if (pr.ix >= x0 && pr.ix <= x1 && pr.iy >= y0 && pr.iy <= y1) {
+          const pz = getHeight(pr.col, pr.r);
+          items.push({ kind:'pr', x1:pr.col, y1:pr.r, x2:pr.col + 2, y2:pr.r + 2, z1:pz, z2:pz + 2, cx:pr.col + 1, cy:pr.r + 1, cz:pz, obj:pr, pz });
+        }
       }
     }
     for (const mt of state.mapTowers) {
-      const pt = isoPos(mt.gx + mt.w / 2, mt.gy + mt.h / 2, getHeight(mt.gx, mt.gy));
-      if (pt.x >= x0 - 80 && pt.x <= x1 + 80 && pt.y >= y0 - 80 && pt.y <= y1 + 80) items.push({ kind:'mt', x1:mt.gx, y1:mt.gy, x2:mt.gx + mt.w, y2:mt.gy + mt.h, cx:mt.gx + mt.w / 2, cy:mt.gy + mt.h / 2, obj:mt });
+      const mz = getHeight(mt.gx, mt.gy), pt = isoPos(mt.gx + mt.w / 2, mt.gy + mt.h / 2, mz);
+      if (pt.x >= x0 - 80 && pt.x <= x1 + 80 && pt.y >= y0 - 80 && pt.y <= y1 + 80) items.push({ kind:'mt', x1:mt.gx, y1:mt.gy, x2:mt.gx + mt.w, y2:mt.gy + mt.h, z1:mz, z2:mz + 3, cx:mt.gx + mt.w / 2, cy:mt.gy + mt.h / 2, cz:mz, obj:mt, mz });
     }
     for (const ch of state.chests) {
-      const gx = ch.x / TILE, gy = ch.y / TILE, pt = isoPos(gx, gy, getHeight(Math.floor(gx), Math.floor(gy)));
-      if (pt.x >= x0 && pt.x <= x1 && pt.y >= y0 && pt.y <= y1) items.push({ kind:'ch', x1:gx, y1:gy, x2:gx, y2:gy, cx:gx, cy:gy, obj:ch });
+      const gx = ch.x / TILE, gy = ch.y / TILE, cz0 = getHeight(Math.floor(gx), Math.floor(gy)), pt = isoPos(gx, gy, cz0);
+      if (pt.x >= x0 && pt.x <= x1 && pt.y >= y0 && pt.y <= y1) items.push({ kind:'ch', x1:gx, y1:gy, x2:gx, y2:gy, z1:cz0, z2:cz0 + 1, cx:gx, cy:gy, cz:cz0, obj:ch, cz0 });
     }
     for (const b of state.buildings) {
-      const pt = isoPos(b.gx + b.w / 2, b.gy + b.h / 2, getHeight(b.gx, b.gy));
-      if (pt.x >= x0 - 90 && pt.x <= x1 + 90 && pt.y >= y0 - 90 && pt.y <= y1 + 90) items.push({ kind:'b', x1:b.gx, y1:b.gy, x2:b.gx + b.w, y2:b.gy + b.h, cx:b.gx + b.w / 2, cy:b.gy + b.h / 2, obj:b });
+      const bz = getHeight(b.gx, b.gy), pt = isoPos(b.gx + b.w / 2, b.gy + b.h / 2, bz);
+      if (pt.x >= x0 - 90 && pt.x <= x1 + 90 && pt.y >= y0 - 90 && pt.y <= y1 + 90) items.push({ kind:'b', x1:b.gx, y1:b.gy, x2:b.gx + b.w, y2:b.gy + b.h, z1:bz, z2:bz + 3, cx:b.gx + b.w / 2, cy:b.gy + b.h / 2, cz:bz, obj:b, bz });
     }
     for (const u of state.units) {
       const gx = u.x / TILE, gy = u.y / TILE, z = getHeight(Math.floor(gx), Math.floor(gy)), pt = isoPos(gx, gy, z);
       if (pt.x >= x0 && pt.x <= x1 && pt.y >= y0 && pt.y <= y1) {
-        const fly = UNITS[u.unitId]?.flying ? 1.5 : 0;
-        items.push({ kind:'u', x1:gx, y1:gy, x2:gx, y2:gy, cx:gx + fly, cy:gy + fly, obj:u, pt, z });
+        const fly = UNITS[u.unitId]?.flying ? 2 : 0;
+        items.push({ kind:'u', x1:gx, y1:gy, x2:gx, y2:gy, z1:z + fly, z2:z + fly + 1.5, cx:gx + (fly ? 1.5 : 0), cy:gy + (fly ? 1.5 : 0), cz:z + fly, obj:u, pt });
       }
     }
 
     for (const it of isoSort(items)) {
-      if (it.kind === 'pr') {
-        const pr = it.obj, pz = getHeight(pr.col, pr.r);
-        ctx.save(); if (pz && ART.gridToIso.length < 3) ctx.translate(0, -pz * ELEV_PX);
-        ART.drawProp(ctx, pr, effZoom); ctx.restore();
+      if (it.kind === 'eb') {
+        ART.drawElevBlock(ctx, it.col, it.r, effZoom);
+      } else if (it.kind === 'pr') {
+        ctx.save(); if (it.pz) ctx.translate(0, -it.pz * ELEV_PX);
+        ART.drawProp(ctx, it.obj, effZoom); ctx.restore();
       } else if (it.kind === 'mt') {
-        const mt = it.obj, mz = getHeight(mt.gx, mt.gy);
-        ctx.save(); if (mz && ART.gridToIso.length < 3) ctx.translate(0, -mz * ELEV_PX);
-        ART.drawMapTower(ctx, mt, effZoom); ctx.restore();
+        ctx.save(); if (it.mz) ctx.translate(0, -it.mz * ELEV_PX);
+        ART.drawMapTower(ctx, it.obj, effZoom); ctx.restore();
       } else if (it.kind === 'ch') {
-        const ch = it.obj, cz = getHeight(Math.floor(ch.x / TILE), Math.floor(ch.y / TILE));
-        ctx.save(); if (cz && ART.gridToIso.length < 3) ctx.translate(0, -cz * ELEV_PX);
-        ART.drawChest(ctx, ch, state.time, TILE, effZoom); ctx.restore();
+        ctx.save(); if (it.cz0) ctx.translate(0, -it.cz0 * ELEV_PX);
+        ART.drawChest(ctx, it.obj, state.time, TILE, effZoom); ctx.restore();
       } else if (it.kind === 'b') {
-        const b = it.obj, c = getStructDef(b.cardId), bz = getHeight(b.gx, b.gy);
-        const dropping = b.dropT !== undefined && b.dropT < b.dropDur;
-        ctx.save(); if (bz && ART.gridToIso.length < 3) ctx.translate(0, -bz * ELEV_PX);
+        const b = it.obj, c = getStructDef(b.cardId), dropping = b.dropT !== undefined && b.dropT < b.dropDur;
+        ctx.save(); if (it.bz) ctx.translate(0, -it.bz * ELEV_PX);
         if (dropping) {
           const dp = b.dropT / b.dropDur, ease = 1 - Math.pow(1 - dp, 3), liftY = (1 - ease) * 44, alpha = Math.min(1, dp * 1.45);
           ART.drawIsoPoly(ctx, b.gx, b.gy, b.w, b.h, b.owner === myId ? 'rgba(56,189,248,0.14)' : 'rgba(251,113,133,0.14)', b.owner === myId ? '#38bdf8' : '#fb7185', 1.2);
@@ -1915,7 +1958,6 @@
         } else {
           ART.drawBuilding(ctx, b, c, effZoom);
           const top = ART.gridToIso(b.gx + b.w / 2, b.gy + b.h / 2), zOff = b.w >= 5 ? 46 : (b.w >= 4 ? 36 : 28), bw = 34;
-          if (b.lvl > 1) { ctx.fillStyle = '#0b1216'; ctx.fillRect(top.x + 12, top.y - zOff - 8, 18, 11); ctx.fillStyle = '#f5c451'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText('L' + b.lvl, top.x + 21, top.y - zOff + 1); }
           ctx.fillStyle = '#090d14'; ctx.fillRect(top.x - bw / 2, top.y - zOff - 6, bw, 3);
           ctx.fillStyle = b.owner === myId ? '#4ade80' : '#fb7185'; ctx.fillRect(top.x - bw / 2, top.y - zOff - 6, bw * Math.max(0, b.hp / b.maxHp), 3);
           if (b.oh > 0) { ctx.fillStyle = '#67e8f9'; ctx.fillRect(top.x - bw / 2, top.y - zOff - 9, bw * Math.min(1, b.oh / 50), 2); }
@@ -1929,7 +1971,6 @@
           ctx.beginPath(); ctx.ellipse(p.x, p.y + 2, def.r + 3, (def.r + 3) * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
         }
         ART.drawUnit(ctx, u, def, p.x, p.y);
-        if (u.slowTimer > 0 && !ART.hasFreezeCube) drawIceCube(ctx, p.x, p.y, def, u.unitId === 'airship');
         if (u.hp < u.maxHp || u.oh > 0 || def.titan || def.flying) {
           const w = def.r * 2 + 2, hpY = p.y - (u.unitId === 'airship' ? def.sz * 1.06 : def.sz * 0.95);
           ctx.fillStyle = '#090d14'; ctx.fillRect(p.x - w / 2, hpY, w, 3);
@@ -1946,11 +1987,29 @@
       ctx.fillStyle = p.color; ctx.fillRect(Math.round(pt.x - pw / 2), Math.round(pt.y - 10 - ph / 2), pw, ph);
     }
     for (const ef of state.effects) {
-      const p = ef.t / ef.dur, ez = getHeight(Math.floor(ef.x / TILE), Math.floor(ef.y / TILE));
+      const p = ef.t / ef.dur, ez = ef.x !== undefined ? getHeight(Math.floor(ef.x / TILE), Math.floor(ef.y / TILE)) : 0;
       ctx.save(); ctx.globalAlpha = ef.type === 'dmg' ? Math.min(1, (1 - p) * 1.6) : (1 - p);
       if (ef.type === 'ring') {
-        if (ez && ART.gridToIso.length < 3) ctx.translate(0, -ez * ELEV_PX);
+        if (ez) ctx.translate(0, -ez * ELEV_PX);
+        if (ef.fill) {
+          ctx.save(); ctx.globalAlpha = (1 - p) * (1 - p) * 0.55;
+          ART.drawIsoEllipse(ctx, ef.x / TILE, ef.y / TILE, ef.r * (0.55 + 0.45 * Math.sqrt(p)), ef.fill, null);
+          ctx.restore();
+        }
         ART.drawIsoEllipse(ctx, ef.x / TILE, ef.y / TILE, ef.r * (0.4 + 0.6 * p), null, ef.color);
+      } else if (ef.type === 'bolt') {
+        const p1 = isoPos(ef.x1 / TILE, ef.y1 / TILE, getHeight(Math.floor(ef.x1 / TILE), Math.floor(ef.y1 / TILE)));
+        const p2 = isoPos(ef.x2 / TILE, ef.y2 / TILE, getHeight(Math.floor(ef.x2 / TILE), Math.floor(ef.y2 / TILE)));
+        const y1 = p1.y - 12, y2 = p2.y - 12, segs = 4;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(p1.x, y1);
+        for (let s = 1; s < segs; s++) {
+          const f = s / segs, j = Math.sin((ef.t * 45) + s * 9.7 + ef.x1) * 7;
+          ctx.lineTo(p1.x + (p2.x - p1.x) * f + j, y1 + (y2 - y1) * f - Math.abs(j) * 0.5);
+        }
+        ctx.lineTo(p2.x, y2);
+        ctx.strokeStyle = ef.color; ctx.lineWidth = 3.2; ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
       } else if (ef.type === 'dust') {
         const pt = isoPos(ef.x / TILE, ef.y / TILE, ez);
         ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(pt.x + ef.vx * ef.t, pt.y + ef.vy * ef.t, ef.r * (0.6 + p * 0.9), 0, Math.PI * 2); ctx.fill();
@@ -1959,7 +2018,7 @@
         drawPixelNum(ctx, ef.text, pt.x + ef.vx * ef.t + ((ef.scary && ef.big) ? Math.sin(ef.t * 60) * 1.1 : 0), pt.y - ef.z - (Math.sin(p * Math.PI) * 14 + p * 8), ef.big ? (ef.scary ? 1.55 : 1.45) : (ef.scary ? 1.25 : 1.1), ef.color);
       } else {
         const pt = isoPos(ef.x / TILE, ef.y / TILE, ez);
-        ctx.fillStyle = ef.color; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText(ef.text, pt.x, pt.y - 24 - ef.t * 20);
+        ctx.fillStyle = ef.color; ctx.font = 'bold 10px "Silkscreen", monospace'; ctx.textAlign = 'center'; ctx.fillText(ef.text, pt.x, pt.y - 24 - ef.t * 20);
       }
       ctx.restore();
     }
@@ -1988,11 +2047,12 @@
     ctx.strokeRect(m.x + cam.x * sx, m.y + cam.y * sy, (viewW / cam.zoom) * sx, (viewH / cam.zoom) * sy);
 
     if (paused) {
-      ctx.fillStyle = 'rgba(10,17,22,0.72)'; ctx.fillRect(viewW / 2 - 90, 18, 180, 34);
-      ctx.fillStyle = '#f5c451'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW / 2, 40);
+      ctx.fillStyle = 'rgba(10,17,22,0.82)'; ctx.fillRect(viewW / 2 - 105, 18, 210, 34);
+      ctx.strokeStyle = '#f5c451'; ctx.lineWidth = 2; ctx.strokeRect(viewW / 2 - 105, 18, 210, 34);
+      ctx.fillStyle = '#f5c451'; ctx.font = 'bold 14px "Silkscreen", monospace'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW / 2, 40);
     }
     if (lastErr) {
-      ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 480, 28);
+      ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 540, 28);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillText('ERR: ' + lastErr, 24, 34);
     }
   }
@@ -2049,7 +2109,7 @@
   }
 
   function moveGhost(cx, cy) {
-    const g = document.getElementById('ghost'); g.style.left = (cx - 62) + 'px'; g.style.top = (cy - 24) + 'px';
+    const g = document.getElementById('ghost'); g.style.left = (cx - 65) + 'px'; g.style.top = (cy - 24) + 'px';
     const r = cvs.getBoundingClientRect();
     g.classList.toggle('map', cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
   }
@@ -2101,7 +2161,7 @@
       const ohStr = hovU.oh > 0 ? ` <span style="color:var(--cyn)">(+${Math.ceil(hovU.oh)} OH)</span>` : '';
 
       tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 10) + 'px';
-      tip.innerHTML = `<b>${UNIT_NAMES[hovU.unitId] || hovU.unitId}</b> — ${own}<br><span style="color:var(--mut);font-size:10.5px">${CLS_TAG[def.cls] || def.cls}</span><br>HP: <b>${Math.ceil(hovU.hp)}/${hovU.maxHp}</b>${ohStr} • DMG: <b>${dmg}</b><br>Armor: <b>${arm}</b> • Spd: <b>${spd}</b>` + (tags.length ? `<br><span style="font-size:10.5px">${tags.join(' • ')}</span>` : '');
+      tip.innerHTML = `<b>${UNIT_NAMES[hovU.unitId] || hovU.unitId}</b> — ${own}<br><span style="color:var(--mut);font-size:11px">${CLS_TAG[def.cls] || def.cls}</span><br>HP: <b>${Math.ceil(hovU.hp)}/${hovU.maxHp}</b>${ohStr} • DMG: <b>${dmg}</b><br>Armor: <b>${arm}</b> • Spd: <b>${spd}</b>` + (tags.length ? `<br><span style="font-size:11px">${tags.join(' • ')}</span>` : '');
       return;
     }
 
@@ -2110,7 +2170,7 @@
       const me = myId === 1 ? mt.p1 : mt.p2, op = myId === 1 ? mt.p2 : mt.p1;
       const st = (me && op) ? '<span style="color:var(--pur)">Both Active</span>' : (me ? '<span style="color:var(--blue)">You Active</span>' : (op ? '<span style="color:var(--red)">Enemy Active</span>' : '<span style="color:var(--gold)">Neutral</span>'));
       tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 10) + 'px';
-      tip.innerHTML = `<b>${mt.name}</b> (${st})<br><span style="color:var(--cyn)">${mt.desc}</span><br><span style="color:var(--mut);font-size:10px">Neutral monument—both sides can share its 4-tile ring.</span>`;
+      tip.innerHTML = `<b>${mt.name}</b> (${st})<br><span style="color:var(--cyn)">${mt.desc}</span><br><span style="color:var(--mut);font-size:11px">Neutral monument—both sides can share its 4-tile ring.</span>`;
       return;
     }
 
@@ -2122,7 +2182,7 @@
       let extra = '';
       if (sDef?.veinHalf || b.cardId === 'mine') extra = mineOnVein(b) ? '<br><span style="color:var(--gold)">On Vein (100% yield)</span>' : '<br><span style="color:var(--mut)">Off Vein (50% yield)</span>';
       tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 10) + 'px';
-      tip.innerHTML = `<b>${name} (L${b.lvl})</b> — ${own}<br>HP: ${Math.ceil(b.hp)}/${b.maxHp}${ohStr}` + (desc ? `<br><span style="color:#d0e0da">${desc}</span>` : '') + extra;
+      tip.innerHTML = `<b>${name}</b> — ${own}<br>HP: ${Math.ceil(b.hp)}/${b.maxHp}${ohStr}` + (desc ? `<br><span style="color:#d0e0da">${desc}</span>` : '') + extra;
       return;
     }
     tip.style.display = 'none';
@@ -2317,11 +2377,20 @@
   function tickFrame(dt) {
     try { update(dt); } catch (err) { if (!lastErr) { lastErr = String(err?.message || err); console.error(err); } }
   }
+  function drawFrame() {
+    try { draw(); } catch (err) {
+      if (!lastErr) { lastErr = String(err?.message || err); console.error(err); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(127,29,29,0.92)'; ctx.fillRect(16, 16, 560, 30);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left';
+      ctx.fillText('DRAW ERR: ' + lastErr, 24, 35);
+    }
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (!state) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    tickFrame(dt); draw();
+    tickFrame(dt); drawFrame();
     if ((uiT += dt) > 0.12) {
       uiT = 0;
       const ps = state.p[myId];
@@ -2352,9 +2421,10 @@
     .then(() => { initGame(null); last = performance.now(); requestAnimationFrame(loop); })
     .catch((err) => {
       console.error(err);
-      document.getElementById('otitle').textContent = 'DATA LOAD ERROR';
+      document.getElementById('otitle').textContent = 'STARTUP ERROR';
       document.getElementById('otitle').style.color = '#fb7185';
-      document.getElementById('omsg').textContent = 'Could not load data/units.csv or data/cards.csv. Make sure you are running via node server.js.';
+      document.getElementById('omsg').textContent = String(err?.message || err);
       document.getElementById('overlay').style.display = 'flex';
     });
 })();
+
