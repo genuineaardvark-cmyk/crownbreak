@@ -2020,7 +2020,7 @@ function isoSort(items) {
         drawPixelNum(ctx, ef.text, pt.x + ef.vx * ef.t + ((ef.scary && ef.big) ? Math.sin(ef.t * 60) * 1.1 : 0), pt.y - ef.z - (Math.sin(p * Math.PI) * 14 + p * 8), ef.big ? (ef.scary ? 1.55 : 1.45) : (ef.scary ? 1.25 : 1.1), ef.color);
       } else {
         const pt = isoPos(ef.x / TILE, ef.y / TILE, ez);
-        ctx.fillStyle = ef.color; ctx.font = '10px "Silkscreen", monospace'; ctx.textAlign = 'center'; ctx.fillText(ef.text, pt.x, pt.y - 24 - ef.t * 20);
+        ctx.fillStyle = ef.color; ctx.font = 'bold 10px "Electrolize", monospace'; ctx.textAlign = 'center'; ctx.fillText(ef.text, pt.x, pt.y - 24 - ef.t * 20);
       }
       ctx.restore();
     }
@@ -2051,7 +2051,7 @@ function isoSort(items) {
     if (paused) {
       ctx.fillStyle = 'rgba(10,17,22,0.82)'; ctx.fillRect(viewW / 2 - 105, 18, 210, 34);
       ctx.strokeStyle = '#f5c451'; ctx.lineWidth = 2; ctx.strokeRect(viewW / 2 - 105, 18, 210, 34);
-      ctx.fillStyle = '#f5c451'; ctx.font = '14px "Silkscreen", monospace'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW / 2, 40);
+      ctx.fillStyle = '#f5c451'; ctx.font = '14px "Electrolize", monospace'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW / 2, 40);
     }
     if (lastErr) {
       ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 540, 28);
