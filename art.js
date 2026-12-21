@@ -267,49 +267,28 @@ window.ART = (() => {
     }
     if (!subs.length) return false;
 
-    const h = hash(col, r);
-    const waterN = subs.filter(([x, y]) => water[y][x]).length;
-    const roadN = subs.filter(([x, y]) => isRoadAt(t, x, y)).length;
-
-    if (span === 2 && subs.length === 4 && hasGrass) {
-      if (waterN === 4 && waterPool.length) {
-        drawGroundTile(g, waterPool[Math.floor(h * waterPool.length)], col, r, 2, ctxScale, yOff);
-      } else if (roadN === 4 && roadPool.length) {
-        drawGroundTile(g, roadPool[Math.floor(h * roadPool.length)], col, r, 2, ctxScale, yOff);
+    g.save();
+    if (yOff) g.translate(0, yOff);
+    for (const [sx, sy] of subs) {
+      const sh = hash(sx, sy), p = gridToIso(sx + 0.5, sy + 0.5);
+      if (water[sy][sx]) {
+        if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, ctxScale, 0);
+        else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#236470' : '#29727f', 'rgba(103,232,249,0.12)', 1);
+      } else if (isRoadAt(t, sx, sy)) {
+        if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, ctxScale, 0);
+        else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#545a4d' : '#5e6354', null);
+      } else if (hasGrass) {
+        drawGroundTile(g, grassPool[Math.floor(sh * grassPool.length)], sx, sy, 1, ctxScale, 0);
       } else {
-        const gk = grassPool[Math.floor(hash(col * 3, r * 5) * grassPool.length)];
-        drawGroundTile(g, gk, col, r, 2, ctxScale, yOff);
-        for (const [sx, sy] of subs) {
-          const sh = hash(sx, sy);
-          if (water[sy][sx]) {
-            if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, ctxScale, yOff);
-            else { g.save(); g.translate(0, yOff); drawIsoPoly(g, sx, sy, 1, 1, '#266c78', null); g.restore(); }
-          } else if (isRoadAt(t, sx, sy)) {
-            if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, ctxScale, yOff);
-            else { g.save(); g.translate(0, yOff); drawIsoPoly(g, sx, sy, 1, 1, '#585d50', null); g.restore(); }
-          }
-        }
+        drawIsoPoly(g, sx, sy, 1, 1, sh < 0.33 ? '#2c5343' : (sh < 0.66 ? '#325d4b' : '#386652'), 'rgba(255,255,255,0.025)', 1);
+        if (sh > 0.88) { g.fillStyle = sh > 0.95 ? '#f9a8d4' : '#fef08a'; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
       }
-    } else {
-      g.save();
-      if (yOff) g.translate(0, yOff);
-      for (const [sx, sy] of subs) {
-        const sh = hash(sx, sy), p = gridToIso(sx + 0.5, sy + 0.5);
-        if (water[sy][sx]) {
-          if (waterPool.length) drawGroundTile(g, waterPool[Math.floor(sh * waterPool.length)], sx, sy, 1, ctxScale, 0);
-          else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#236470' : '#29727f', 'rgba(103,232,249,0.12)', 1);
-        } else if (isRoadAt(t, sx, sy)) {
-          if (roadPool.length) drawGroundTile(g, roadPool[Math.floor(sh * roadPool.length)], sx, sy, 1, ctxScale, 0);
-          else drawIsoPoly(g, sx, sy, 1, 1, sh < 0.5 ? '#545a4d' : '#5e6354', null);
-        } else if (hasGrass) {
-          drawGroundTile(g, grassPool[Math.floor(sh * grassPool.length)], sx, sy, 1, ctxScale, 0);
-        } else {
-          drawIsoPoly(g, sx, sy, 1, 1, sh < 0.33 ? '#2c5343' : (sh < 0.66 ? '#325d4b' : '#386652'), 'rgba(255,255,255,0.025)', 1);
-          if (sh > 0.88) { g.fillStyle = sh > 0.95 ? '#f9a8d4' : '#fef08a'; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
-        }
-      }
-      g.restore();
+      drawIsoPoly(g, sx + 0.14, sy + 0.14, 0.72, 0.72, 'rgba(245, 196, 81, 0.05)', 'rgba(245, 196, 81, 0.16)', 0.75);
+      if (rocks[sy][sx]) drawIsoPoly(g, sx, sy, 1, 1, 'rgba(35,55,58,0.65)', null);
     }
+    g.restore();
+    return true;
+  }
 
     const rockSubs = subs.filter(([x, y]) => rocks[y][x]);
     if (rockSubs.length) {
