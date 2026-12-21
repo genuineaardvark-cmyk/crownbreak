@@ -745,11 +745,8 @@
     return dist;
   }
   function recomputeFlow() { flow[1] = buildFlow(2); flow[2] = buildFlow(1); }
-// === END OF PART 1 ===
+  const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o.id !== b.id && rectsNear(b, o, 2) && (!fn || fn(o)));
 
-const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o.id !== b.id && rectsNear(b, o, 2) && (!fn || fn(o)));
-
-  // Spatial Hash Grid for O(N) separation & target scanning (1,000-1,500+ units)
   const SH_CELL = 80;
   let shCols = 0, shRows = 0, shBuckets = [];
   function buildSpatialGrid() {
@@ -2021,7 +2018,7 @@ const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o
       ctx.fillStyle = '#f5c451'; ctx.font = 'bold 14px "Silkscreen", monospace'; ctx.textAlign = 'center'; ctx.fillText('PAUSED (Space)', viewW / 2, 40);
     }
     if (lastErr) {
-      ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 480, 28);
+      ctx.fillStyle = 'rgba(127,29,29,0.9)'; ctx.fillRect(16, 16, 540, 28);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillText('ERR: ' + lastErr, 24, 34);
     }
   }
@@ -2346,11 +2343,20 @@ const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o
   function tickFrame(dt) {
     try { update(dt); } catch (err) { if (!lastErr) { lastErr = String(err?.message || err); console.error(err); } }
   }
+  function drawFrame() {
+    try { draw(); } catch (err) {
+      if (!lastErr) { lastErr = String(err?.message || err); console.error(err); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(127,29,29,0.92)'; ctx.fillRect(16, 16, 560, 30);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left';
+      ctx.fillText('DRAW ERR: ' + lastErr, 24, 35);
+    }
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (!state) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    tickFrame(dt); draw();
+    tickFrame(dt); drawFrame();
     if ((uiT += dt) > 0.12) {
       uiT = 0;
       const ps = state.p[myId];
@@ -2381,9 +2387,9 @@ const adjBldgs = (b, fn) => state.buildings.filter(o => o.owner === b.owner && o
     .then(() => { initGame(null); last = performance.now(); requestAnimationFrame(loop); })
     .catch((err) => {
       console.error(err);
-      document.getElementById('otitle').textContent = 'DATA LOAD ERROR';
+      document.getElementById('otitle').textContent = 'STARTUP ERROR';
       document.getElementById('otitle').style.color = '#fb7185';
-      document.getElementById('omsg').textContent = 'Could not load data/units.csv or data/cards.csv. Make sure you are running via node server.js.';
+      document.getElementById('omsg').textContent = String(err?.message || err);
       document.getElementById('overlay').style.display = 'flex';
     });
 })();
