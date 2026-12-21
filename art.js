@@ -385,7 +385,7 @@ window.ART = (() => {
       if (v.gx + v.w >= cStart && v.gx < cEnd && v.gy + v.h >= rStart && v.gy < rEnd) {
         const vz = curHeights?.[v.gy]?.[v.gx] ?? 0;
         g.save(); if (vz) g.translate(0, -vz * ELEV_PX);
-        drawIsoPoly(g, v.gx, v.gy, v.w, v.h, 'rgba(245,196,81,0.4)', '#f5c451', 1.2);
+        drawIsoPoly(g, v.gx, v.gy, v.w, v.h, 'rgba(245,196,81,0.69)', '#f5c451', 1.2);
         drawIsoBox(g, v.gx + 0.6, v.gy + 0.6, 1.1, 1.1, 8, '#fde047', '#b45309', '#f5c451', '#451a03');
         drawIsoBox(g, v.gx + 1.5, v.gy + 1.3, 0.9, 0.9, 6, '#f5c451', '#92400e', '#d97706', '#451a03');
         g.restore();
