@@ -20,4 +20,4 @@ monolith,Void Monolith,support,4,4,420,,,,,250,42,0.65,24,,,,,,,,,,,,monolith,#f
 midas,Midas Vault,econ,3,3,300,3.8,,,,,,,,,,,,,,,,,,,midas,,,,,,,,,
 wizardhome,Wizard's Tower,barracks,5,4,370,,wizard,1,13,,,,,,,,,,,,,,,,wizardhome,#cdfffe,7,300,,,,,,
 hauntedtree,Haunted Tree,barracks,3,3,250,,ghost,2,10,,,,,,,,,,,,,,,,hauntedtree,,,,,,,,,
-library,Grand Library,econ,4,4,500,0.1,,,,,,,,,,,,,,,,,librarian,1,library,,,,,,,,0.05,
+library,Grand Library,econ,7,7,500,0.1,,,,,,,,,,,,,,,,,librarian,1,library,,,,,,,,0.05,
