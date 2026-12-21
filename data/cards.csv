@@ -41,4 +41,4 @@ shadowdragon,Shadow Dragon,unit,titan,195,,,,,shadowdragon,1,,,,,,,,,,,,1,0,1,1,
 hammerofdawn,Hammer of Dawn,spell,spell,200,,,,,,,,,777,,,150,,,,,damage+crater,0,0,0,1,1,hammerofdawn,Call down God's wrath.,1,100
 library,Grand Library,building,econ,300,6,6,500,0.1,,,,,,,,,,,,,,0,0,0,3,1,library,Gain +5% draw speed.,,
 suntitan,Sun Titan,unit,titan,195,,,,,suntitan,1,,,,,,,,,,,,1,0,1,1,1,suntitan,TITAN: The moving fortress.,,
-dig,Dig,spell,spell,10,,,,,,,,,1,,,40,,,,,damage+crater,0,0,1,1,1,dig,Dig a hole.,,
+dig,Dig,spell,spell,10,,,,,,,,,1,,,40,,,,,damage+crater,0,0,1,0,0,dig,Dig a hole.,,
