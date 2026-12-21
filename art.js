@@ -496,6 +496,15 @@ window.ART = (() => {
     return c;
   }
 
+function invalidateArea(gx0, gy0, gx1, gy1) {
+    const cx0 = Math.max(0, Math.floor((gx0 - 2) / CHUNK_TILES));
+    const cy0 = Math.max(0, Math.floor((gy0 - 2) / CHUNK_TILES));
+    const cx1 = Math.floor((gx1 + 4) / CHUNK_TILES);
+    const cy1 = Math.floor((gy1 + 4) / CHUNK_TILES);
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) chunkCache.delete(`${cx}_${cy}`);
+    if (lastTerrain) paintMinimap(lastTerrain);
+  }
+
   function drawMapTower(g, mt, zoom = 1.85) {
     const me = LOCAL_OWNER === 1 ? mt.p1 : mt.p2;
     const op = LOCAL_OWNER === 1 ? mt.p2 : mt.p1;
@@ -816,6 +825,6 @@ window.ART = (() => {
     ISO_W, ISO_H, ELEV_PX, hasFreezeCube: true,
     setGrid, getWorldSize, setLocalOwner, setHeights, registerSprites,
     gridToIso, isoToGrid, buildProps, drawProp, buildTerrain, drawTerrain, drawElevBlock,
-    drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt
+    drawIsoPoly, drawIsoEllipse, drawMapTower, drawChest, drawBuilding, drawUnit, paintCardArt, gridToIso, isoToGrid, buildProps, drawProp, buildTerrain, drawTerrain, drawElevBlock, invalidateArea,
   };
 })();
