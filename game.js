@@ -1,6 +1,6 @@
 // game.js — Procedural 3D Cubed Maps, Destructible Terrain, 1500-Unit Spatial Hash & Binary PvP, Drop-In, Freeze Cube, Chain Lightning
 (() => {
-  const TILE = 20, SOFT_HAND = 15, MAX_HAND = 15, DRAW_INT = 4.0, ELEV_PX = (window.ART && ART.ELEV_PX) || 7;
+  const TILE = 20, SOFT_HAND = 7, MAX_HAND = 15, DRAW_INT = 4.0, ELEV_PX = (window.ART && ART.ELEV_PX) || 7;
   let COLS = 370, ROWS = 244, WW = COLS * TILE, WH = ROWS * TILE;
   const cvs = document.getElementById('game'), ctx = cvs.getContext('2d');
 
